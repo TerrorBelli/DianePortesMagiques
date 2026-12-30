@@ -1,6 +1,7 @@
 import sys, math
 sys.path.insert(0, '/home/claude/models')
 from common import *
+from common import _catmull
 WHICH = sys.argv[1]
 reset()
 F = face_mats()
@@ -92,11 +93,24 @@ if WHICH == 'dragon':
         attach(blob(nm + 'M', chain([(x, .72, z), (x * 1.05, .38, z + .02), (x * 1.05, .14, z + .04)], [.15, .13, .12], 6) + [ell((x * 1.05, .1, z + .1), (.14, .09, .18))], GR, voxel=.018, smooth=6, decimate=1), ln)
         for c in (-1, 0, 1):
             attach(simple('claw', [('cone', (x * 1.05 + c * .06, .07, z + .25), (x * 1.05 + c * .065, .06, z + .31), .025, .004, 6)], HORN), ln)
+    K = 1.75
     for s, nm in ((1, 'wingR'), (-1, 'wingL')):
-        wn = node(nm, (s * .22, 1.22, -.05), bodyN)
-        outl = [(s * .3, 1.55, -.15), (s * .55, 1.72, -.25), (s * .78, 1.68, -.35), (s * .74, 1.45, -.38), (s * .62, 1.42, -.33), (s * .55, 1.22, -.3), (s * .4, 1.2, -.22), (s * .3, 1.15, -.15)]
-        w = fan('wingMem' + nm[-1], (s * .22, 1.22, -.05), outl, .035, WG); attach(w, wn)
-        attach(blob('wingArm' + nm[-1], chain([(s * .22, 1.22, -.05), (s * .3, 1.55, -.15), (s * .55, 1.72, -.25), (s * .78, 1.68, -.35)], [.06, .05, .04, .02], 6), DK, voxel=.014, smooth=4, decimate=1), wn)
+        r0 = Vector((s * .22, 1.24, -.08))
+        wn = node(nm, tuple(r0), bodyN)
+        P = lambda x, y, z: tuple(r0 + (Vector((s * x, y, z)) - Vector((s * .22, 1.22, -.05))) * K)
+        tips = [P(.3, 1.55, -.15), P(.55, 1.74, -.25), P(.8, 1.7, -.35)]
+        ends = [tips[2], P(.66, 1.38, -.35), P(.5, 1.24, -.3), tuple(r0 + Vector((0, -.05, -.02)))]
+        outl = [Vector(p) for p in _catmull([tuple(r0)] + tips, 14)][3:]
+        for i in range(3):
+            A, Bp = Vector(ends[i]), Vector(ends[i + 1]); mid = (A + Bp) / 2; inward = (Vector(tips[1]) - mid).normalized() * .12 * K * (1 if i < 2 else .6)
+            for k in range(1, 9):
+                t = k / 8; outl.append(A.lerp(Bp, t) + inward * math.sin(math.pi * t))
+        w = fan('wingMem' + nm[-1], tuple(r0), [tuple(p) for p in outl], .035, WG); attach(w, wn)
+        for p in w.data.polygons: p.use_smooth = False
+        attach(lock('wingBone' + nm[-1], [tuple(r0)] + tips, .13, DK, side=(0, 1, 0), flat=1, profile=lambda t: .75 - .6 * t), wn)
+        for k, e in enumerate(ends[1:3]):
+            attach(lock('wingFinger%d%s' % (k, nm[-1]), [tips[1], tuple(Vector(tips[1]).lerp(Vector(e), .5) + Vector((0, .03, 0))), e], .07, DK, side=(0, 1, 0), flat=1, profile=lambda t: .8 - .6 * t), wn)
+        attach(simple('wingClaw' + nm[-1], [('cone', tips[1], tuple(Vector(tips[1]) + Vector((s * .03, .13, 0))), .04, .004, 8)], HORN), wn)
     tailN = node('tail', (0, .85, -.62), bodyN)
     attach(lock('hairTail', [(0, .85, -.6), (0, .7, -.9), (.12, .5, -1.2), (.32, .34, -1.4), (.55, .3, -1.5)], .25, GR, side=(1, 0, 0), flat=.95, profile=lambda t: (.35 + .65 * (1 - t) ** 1.3) * min(1, ((1 - t) / .06) ** .5)), tailN)
     H = (0, 1.85, .85); R = .4
