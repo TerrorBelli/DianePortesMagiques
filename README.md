@@ -21,7 +21,7 @@ Jeu de calcul en 3D (multiplications, additions, soustractions) jouable sur tabl
 - `sw.js` : permet de jouer hors connexion ; la page se met à jour dès qu'il y a du réseau
 - `icons/` : icône du jeu (SVG et PNG)
 - `js/GLTFLoader.js` : chargeur des modèles 3D (Three.js r128)
-- `models/` : les 8 personnages en 3D (fichiers GLB)
+- `models/` : les 8 personnages en 3D (fichiers `.glb`), et les mêmes encodés en `.js` pour que le jeu marche aussi en ouvrant `index.html` par double-clic
 - `sources/blender/` : scripts Python (Blender 5.3) qui génèrent les personnages : `python3 unicorn.py`, `python3 chars.py mermaid|princess|fairy`, `python3 animals.py rabbit|cat|dragon|astro`
 
 Les personnages se chargent au démarrage ; si un modèle ne peut pas être chargé, le jeu utilise l'ancien personnage dessiné par le code. Les mèches dont le nom commence par `hair` (crinières, cheveux, oreilles du lapin, queues, nageoires) bougent avec les déplacements.

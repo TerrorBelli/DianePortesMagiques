@@ -775,15 +775,21 @@ const MAKERS={unicorn:makeUnicorn,mermaid:makeMermaid,princess:makePrincess,fair
 const GLB={},GLB_IDS=['unicorn','mermaid','princess','fairy','rabbit','cat','dragon','astro'],GLB_FUDGE={unicorn:1,mermaid:1.05,princess:1.05,fairy:1.05,rabbit:1.08,cat:1.05,dragon:1.05,astro:1.05},PH={};
 function meshH(o){o.updateMatrixWorld(true);const b=new THREE.Box3(),t=new THREE.Box3();o.traverse(m=>{if(m.isMesh&&m.geometry){m.geometry.computeBoundingBox();t.copy(m.geometry.boundingBox).applyMatrix4(m.matrixWorld);b.union(t)}});return b}
 function procH(id){if(!PH[id]){const g=MAKERS[id](),b=meshH(g);PH[id]=b.max.y-Math.max(0,b.min.y);disposeOwn(g)}return PH[id]}
+function glbReady(id,sc){
+  sc.traverse(o=>{if(!o.isMesh)return;const m=o.material;
+    if(m&&!m.userData.fixed){m.color&&m.color.convertLinearToSRGB();m.emissive&&m.emissive.convertLinearToSRGB();m.userData.fixed=true;if(m.transparent){m.depthWrite=false;m.side=THREE.DoubleSide}}
+    o.castShadow=!(m&&m.transparent)&&!/^(eye|shine|lash|mouth|blush|btn|whisk|nost|claw)/.test(o.name);o.receiveShadow=false});
+  const b=meshH(sc);GLB[id]={scene:sc,h:b.max.y-Math.max(0,b.min.y)};
+  if(player&&player.userData.cid===id&&!player.userData.glb)setPlayerModel(id)}
+/* en double-clic (file://) le navigateur interdit de lire les .glb : on charge alors models/<id>.js, le même modèle encodé dans un script */
+window.PM_GLB=(id,b64)=>{try{const bin=atob(b64),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
+  new THREE.GLTFLoader().parse(u.buffer,'',gl=>glbReady(id,gl.scene),e=>console.warn('GLB',id,e))}catch(e){console.warn('GLB',id,e)}};
+function glbScript(id){const s=document.createElement('script');s.src='models/'+id+'.js';s.onerror=()=>console.warn('GLB',id,'introuvable');document.head.appendChild(s)}
 function loadGLBs(){
-  if(!THREE.GLTFLoader)return;const L=new THREE.GLTFLoader();
-  GLB_IDS.forEach(id=>L.load('models/'+id+'.glb',gl=>{
-    const sc=gl.scene;sc.traverse(o=>{if(!o.isMesh)return;const m=o.material;
-      if(m&&!m.userData.fixed){m.color&&m.color.convertLinearToSRGB();m.emissive&&m.emissive.convertLinearToSRGB();m.userData.fixed=true;if(m.transparent){m.depthWrite=false;m.side=THREE.DoubleSide}}
-      o.castShadow=!(m&&m.transparent)&&!/^(eye|shine|lash|mouth|blush|btn|whisk|nost|claw)/.test(o.name);o.receiveShadow=false});
-    const b=meshH(sc);GLB[id]={scene:sc,h:b.max.y-Math.max(0,b.min.y)};
-    if(player&&player.userData.cid===id&&!player.userData.glb)setPlayerModel(id);
-  },undefined,e=>console.warn('GLB',id,e)));
+  if(!THREE.GLTFLoader)return;
+  if(location.protocol==='file:'){GLB_IDS.forEach(glbScript);return}
+  const L=new THREE.GLTFLoader();
+  GLB_IDS.forEach(id=>L.load('models/'+id+'.glb',gl=>glbReady(id,gl.scene),undefined,()=>glbScript(id)));
 }
 function setupHair(root){const hairs=[];root.updateMatrixWorld(true);root.traverse(o=>{if(!o.isMesh||!/^hair/.test(o.name))return;
   if(!o.geometry.attributes.hairT){const p=o.geometry.attributes.position,t=new Float32Array(p.count);let mx=0;for(let i=0;i<p.count;i++){const d=Math.hypot(p.getX(i),p.getY(i),p.getZ(i));t[i]=d;if(d>mx)mx=d}for(let i=0;i<p.count;i++)t[i]/=mx;o.geometry.setAttribute('hairT',new THREE.BufferAttribute(t,1));o.geometry.userData.hairLen=mx}

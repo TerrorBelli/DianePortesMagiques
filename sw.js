@@ -1,7 +1,7 @@
 // Service worker de « Diane et les Portes Magiques »
 // - la page est toujours rechargée depuis le réseau quand il y en a un (les mises à jour arrivent tout de suite)
 // - sinon, le jeu démarre depuis le cache (jouable hors connexion)
-const VERSION = 'pm-v3';
+const VERSION = 'pm-v4';
 const CORE = [
   './',
   './index.html',
