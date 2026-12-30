@@ -1,7 +1,7 @@
 // Service worker de « Diane et les Portes Magiques »
 // - la page est toujours rechargée depuis le réseau quand il y en a un (les mises à jour arrivent tout de suite)
 // - sinon, le jeu démarre depuis le cache (jouable hors connexion)
-const VERSION = 'pm-v1';
+const VERSION = 'pm-v2';
 const CORE = [
   './',
   './index.html',
@@ -10,6 +10,15 @@ const CORE = [
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/favicon-32.png',
+  './js/GLTFLoader.js',
+  './models/unicorn.glb',
+  './models/mermaid.glb',
+  './models/princess.glb',
+  './models/fairy.glb',
+  './models/rabbit.glb',
+  './models/cat.glb',
+  './models/dragon.glb',
+  './models/astro.glb',
   'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js'
 ];
 
@@ -48,7 +57,7 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  // Le reste (Three.js, polices, icônes) : cache d'abord, mis à jour en arrière-plan
+  // Le reste (Three.js, modèles 3D, polices, icônes) : cache d'abord, mis à jour en arrière-plan
   event.respondWith(
     caches.match(req).then(hit => {
       const net = fetch(req)

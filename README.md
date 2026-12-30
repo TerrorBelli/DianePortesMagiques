@@ -4,7 +4,7 @@ Jeu de calcul en 3D (multiplications, additions, soustractions) jouable sur tabl
 
 ## Mettre le jeu en ligne avec GitHub Pages
 
-1. Crée un dépôt et envoie-y tout le contenu de ce dossier, en gardant le dossier `icons/`.
+1. Crée un dépôt et envoie-y tout le contenu de ce dossier, en gardant les dossiers `icons/`, `js/` et `models/`.
 2. Dans le dépôt, va dans **Settings > Pages**.
 3. Choisis **Deploy from a branch**, la branche `main`, le dossier `/ (root)`, puis enregistre.
 4. Après une ou deux minutes, le jeu est disponible à l'adresse `https://<ton-compte>.github.io/<nom-du-depot>/`.
@@ -20,6 +20,11 @@ Jeu de calcul en 3D (multiplications, additions, soustractions) jouable sur tabl
 - `manifest.webmanifest` : nom, icônes et mode plein écran de l'application
 - `sw.js` : permet de jouer hors connexion ; la page se met à jour dès qu'il y a du réseau
 - `icons/` : icône du jeu (SVG et PNG)
+- `js/GLTFLoader.js` : chargeur des modèles 3D (Three.js r128)
+- `models/` : les 8 personnages en 3D (fichiers GLB)
+- `sources/blender/` : scripts Python (Blender 5.3) qui génèrent les personnages : `python3 unicorn.py`, `python3 chars.py mermaid|princess|fairy`, `python3 animals.py rabbit|cat|dragon|astro`
+
+Les personnages se chargent au démarrage ; si un modèle ne peut pas être chargé, le jeu utilise l'ancien personnage dessiné par le code. Les mèches dont le nom commence par `hair` (crinières, cheveux, oreilles du lapin, queues, nageoires) bougent avec les déplacements.
 
 ## Sauvegarde
 

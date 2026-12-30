@@ -274,6 +274,7 @@ button:focus-visible,input:focus-visible{outline:4px solid #ffb3d4;outline-offse
 <section id="err" class="scr hide"><div class="card"><h2>Oups</h2><p>Ce navigateur n'arrive pas à afficher la 3D. Essaie d'ouvrir le jeu dans Safari ou Chrome à jour.</p></div></section>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="js/GLTFLoader.js"></script>
 <script>
 {
 /* ================= utilitaires & sauvegarde ================= */
@@ -769,7 +770,83 @@ function makeAstronaut(){
   return g}
 
 const MAKERS={unicorn:makeUnicorn,mermaid:makeMermaid,princess:makePrincess,fairy:makeHeroFairy,rabbit:makeRabbit,cat:makeCat,dragon:makeDragon,astro:makeAstronaut};
-function setPlayerModel(id){if(player){scene.remove(player);disposeOwn(player)}player=MAKERS[id]();player.userData.base=player.scale.x;player.position.set(PL.x,0,PL.z);player.rotation.y=PL.rot;scene.add(player)}
+
+/* ================= modèles 3D (fichiers GLB) ================= */
+const GLB={},GLB_IDS=['unicorn','mermaid','princess','fairy','rabbit','cat','dragon','astro'],GLB_FUDGE={unicorn:1,mermaid:1.05,princess:1.05,fairy:1.05,rabbit:1.08,cat:1.05,dragon:1.05,astro:1.05},PH={};
+function meshH(o){o.updateMatrixWorld(true);const b=new THREE.Box3(),t=new THREE.Box3();o.traverse(m=>{if(m.isMesh&&m.geometry){m.geometry.computeBoundingBox();t.copy(m.geometry.boundingBox).applyMatrix4(m.matrixWorld);b.union(t)}});return b}
+function procH(id){if(!PH[id]){const g=MAKERS[id](),b=meshH(g);PH[id]=b.max.y-Math.max(0,b.min.y);disposeOwn(g)}return PH[id]}
+function loadGLBs(){
+  if(!THREE.GLTFLoader)return;const L=new THREE.GLTFLoader();
+  GLB_IDS.forEach(id=>L.load('models/'+id+'.glb',gl=>{
+    const sc=gl.scene;sc.traverse(o=>{if(!o.isMesh)return;const m=o.material;
+      if(m&&!m.userData.fixed){m.color&&m.color.convertLinearToSRGB();m.emissive&&m.emissive.convertLinearToSRGB();m.userData.fixed=true;if(m.transparent){m.depthWrite=false;m.side=THREE.DoubleSide}}
+      o.castShadow=!(m&&m.transparent)&&!/^(eye|shine|lash|mouth|blush|btn|whisk|nost|claw)/.test(o.name);o.receiveShadow=false});
+    const b=meshH(sc);GLB[id]={scene:sc,h:b.max.y-Math.max(0,b.min.y)};
+    if(player&&player.userData.cid===id&&!player.userData.glb)setPlayerModel(id);
+  },undefined,e=>console.warn('GLB',id,e)));
+}
+function setupHair(root){const hairs=[];root.updateMatrixWorld(true);root.traverse(o=>{if(!o.isMesh||!/^hair/.test(o.name))return;
+  if(!o.geometry.attributes.hairT){const p=o.geometry.attributes.position,t=new Float32Array(p.count);let mx=0;for(let i=0;i<p.count;i++){const d=Math.hypot(p.getX(i),p.getY(i),p.getZ(i));t[i]=d;if(d>mx)mx=d}for(let i=0;i<p.count;i++)t[i]/=mx;o.geometry.setAttribute('hairT',new THREE.BufferAttribute(t,1));o.geometry.userData.hairLen=mx}
+  const u={value:new THREE.Vector3()},m=own(o.material.clone());
+  m.onBeforeCompile=sh=>{sh.uniforms.uBend=u;sh.vertexShader='attribute float hairT;\nuniform vec3 uBend;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n  float hb=hairT*hairT;\n  transformed+=uBend*hb;')};m.customProgramCacheKey=()=>'hair'+(m.transparent?'t':'');o.material=m;
+  hairs.push({o,u,len:o.geometry.userData.hairLen,off:new THREE.Vector3(),vel:new THREE.Vector3(),ph:Math.random()*6})});return hairs}
+const _hq=new THREE.Quaternion(),_hs=new THREE.Vector3(),_ht=new THREE.Vector3(),_hd=new THREE.Vector3();
+function stepHair(hairs,dt,T,v,moving,walk,amp){hairs.forEach(h=>{
+  _ht.set(-v.x*.055,0,-v.z*.055).multiplyScalar(h.len);
+  if(moving)_ht.y+=Math.sin(walk*2+h.ph*.3)*.07*h.len*amp;
+  _ht.x+=Math.sin(T*2.1+h.ph)*.025*h.len;_ht.z+=Math.cos(T*1.7+h.ph)*.02*h.len;_ht.y+=Math.sin(T*2.6+h.ph)*.015;
+  const L=_ht.length(),cap=.42*h.len;if(L>cap)_ht.multiplyScalar(cap/L);
+  h.vel.addScaledVector(_hd.subVectors(_ht,h.off),90*dt);h.vel.multiplyScalar(Math.exp(-6*dt));h.off.addScaledVector(h.vel,dt);
+  h.o.getWorldQuaternion(_hq).invert();h.o.getWorldScale(_hs);h.u.value.copy(h.off).applyQuaternion(_hq).divide(_hs)})}
+
+const GLB_ANIM={
+  unicorn(n,g){const b=n('body'),head=n('head'),tail=n('tail'),L=['legFL','legFR','legBL','legBR'].map(n);
+    return(T,mv,w)=>{if(mv){const s=Math.sin(w)*.6;L[0].rotation.x=s;L[3].rotation.x=s;L[1].rotation.x=-s;L[2].rotation.x=-s;b.position.y=Math.abs(Math.cos(w))*.08;head.rotation.x=Math.sin(w*2)*.05}else{L.forEach(l=>l.rotation.x*=.8);b.position.y=Math.sin(T*2)*.02;head.rotation.x=Math.sin(T*1.6)*.06}tail.rotation.y=Math.sin(T*2.2)*.3}},
+  mermaid(n){const b=n('body'),head=n('head'),A=[n('armL'),n('armR')];
+    return(T,mv,w)=>{if(mv){b.position.y=Math.abs(Math.sin(w*.7))*.3;b.rotation.x=Math.sin(w*1.4)*.08;A.forEach((a,i)=>a.rotation.z=(i?1:-1)*(.3+Math.sin(w*1.4)*.25))}else{b.position.y=Math.sin(T*2)*.05;b.rotation.x*=.9;A.forEach((a,i)=>a.rotation.z=(i?1:-1)*(.15+Math.sin(T*1.8+i)*.1))}head.rotation.z=Math.sin(T*1.3)*.06}},
+  princess(n){const b=n('body'),head=n('head'),sk=n('skirt'),A=[n('armL'),n('armR')];
+    return(T,mv,w)=>{if(mv){b.rotation.z=Math.sin(w)*.07;b.position.y=Math.abs(Math.sin(w))*.06;sk.rotation.y=Math.sin(w)*.2;A.forEach((a,i)=>a.rotation.x=Math.sin(w+i*Math.PI)*.5)}else{b.rotation.z*=.9;b.position.y*=.9;sk.rotation.y=Math.sin(T*1.2)*.05;A.forEach((a,i)=>a.rotation.x=Math.sin(T*1.4+i)*.08)}head.rotation.z=Math.sin(T*1.1)*.05}},
+  fairy(n){const b=n('body'),head=n('head'),W=[n('wingL'),n('wingR')],A=[n('armL'),n('armR')];
+    return(T,mv,w)=>{b.position.y=.4+Math.sin(T*2.6)*.13;const sp=mv?30:16;W.forEach((wg,i)=>wg.rotation.y=(i?-1:1)*(.25+Math.sin(T*sp)*.45));b.rotation.x+=((mv?.18:0)-b.rotation.x)*.1;A.forEach((a,i)=>a.rotation.z=(i?1:-1)*(.12+Math.sin(T*2.6+i)*.08));head.rotation.z=Math.sin(T*1.3)*.06}},
+  rabbit(n){const b=n('body'),head=n('head'),E=[n('earL'),n('earR')],tail=n('tail'),Lg=[n('legL'),n('legR')];
+    return(T,mv,w)=>{if(mv){const ph=(w*.5)%Math.PI,h=Math.sin(ph);b.position.y=h*.6;b.rotation.x=-Math.cos(ph)*.28;b.scale.set(1,h<.12?.88:1.03,1);E.forEach(e=>e.rotation.x=-.4*h);Lg.forEach(l=>l.rotation.x=-Math.cos(ph)*.5)}else{b.position.y*=.8;b.rotation.x*=.85;b.scale.set(1,1+Math.sin(T*3)*.015,1);E.forEach((e,i)=>e.rotation.z=(i?-1:1)*Math.sin(T*2+i)*.08);Lg.forEach(l=>l.rotation.x*=.8)}head.rotation.z=Math.sin(T*1.2)*.05;tail.rotation.y=Math.sin(T*5)*.15}},
+  cat(n){const b=n('body'),head=n('head'),L=['legFL','legFR','legBL','legBR'].map(n);
+    return(T,mv,w)=>{if(mv){const s=Math.sin(w*.8)*.45;L[0].rotation.x=s;L[3].rotation.x=s*.9;L[1].rotation.x=-s;L[2].rotation.x=-s*.9;b.rotation.z=Math.sin(w*.8)*.05;b.position.y=Math.abs(Math.cos(w*.8))*.03;head.rotation.z=-Math.sin(w*.8)*.06}else{L.forEach(l=>l.rotation.x*=.8);b.rotation.z*=.9;b.position.y=Math.sin(T*2)*.01;head.rotation.z=Math.sin(T*.9)*.1}head.rotation.y=Math.sin(T*.6)*.15}},
+  dragon(n){const b=n('body'),head=n('head'),tail=n('tail'),W=[n('wingL'),n('wingR')],L=['legFL','legFR','legBL','legBR'].map(n);
+    return(T,mv,w)=>{if(mv){const s=Math.sin(w*.9)*.5;L[0].rotation.x=s;L[3].rotation.x=s;L[1].rotation.x=-s;L[2].rotation.x=-s;b.position.y=Math.abs(Math.cos(w*.9))*.07}else{L.forEach(l=>l.rotation.x*=.8);b.position.y=Math.sin(T*2)*.02}
+      if(!b.userData.fire)head.rotation.x=Math.sin(T*1.5)*.06;tail.rotation.y=Math.sin(T*2)*.3;W.forEach((wg,i)=>wg.rotation.z=(i?1:-1)*(.2+Math.sin(T*(mv?14:5))*.3))}},
+  astro(n){const b=n('body'),head=n('head'),Lg=[n('legL'),n('legR')],A=[n('armL'),n('armR')];
+    return(T,mv,w)=>{if(mv){const ph=w*.45,s=Math.sin(ph)*.45;b.position.y=Math.abs(Math.sin(ph))*.4;Lg[0].rotation.x=s;Lg[1].rotation.x=-s;A[0].rotation.x=-s*.8;A[1].rotation.x=s*.8}else{b.position.y=Math.sin(T*1.6)*.03;Lg.forEach(l=>l.rotation.x*=.85);A.forEach((a,i)=>a.rotation.x=Math.sin(T*1.2+i)*.1)}A.forEach((a,i)=>a.rotation.z=(i?1:-1)*.15);head.rotation.y=Math.sin(T*.7)*.15}},
+};
+function makeGLB(id){
+  const D=GLB[id];if(!D)return null;
+  const g=new THREE.Group(),inner=D.scene.clone(true);const s=procH(id)/D.h*(GLB_FUDGE[id]||1);inner.scale.setScalar(s);g.add(inner);
+  const n=k=>inner.getObjectByName(k)||new THREE.Object3D();
+  const hairs=setupHair(inner),anim=GLB_ANIM[id](n,g);let last=null;const v=new THREE.Vector3(),wp=new THREE.Vector3(),T0={T:0,mv:false,w:0};
+  g.userData.glb=true;
+  g.userData.anim=(T,mv,w)=>{T0.T=T;T0.mv=mv;T0.w=w;anim(T,mv,w)};
+  const hairTick=dt=>{if(!hairs.length||dt<=0)return;g.getWorldPosition(wp);if(last){v.subVectors(wp,last).divideScalar(dt);if(v.length()>9)v.set(0,0,0)}last=(last||new THREE.Vector3()).copy(wp);stepHair(hairs,Math.min(dt,.05),T0.T,v,T0.mv,T0.w,1)};
+  let extra=null;
+  if(id==='cat'){
+    const say=new THREE.Sprite(own(new THREE.SpriteMaterial({map:labelTex('Miaou !','#ff8a2a'),transparent:true,depthTest:false}),true));say.position.set(0,procH(id)*1.25+.4,0);say.scale.set(1.9,.71,1);say.visible=false;g.add(say);
+    let mt=rnd(4,9),st=0;
+    extra=dt=>{if(G.state==='title')return;mt-=dt;if(mt<=0){mt=rnd(7,16);sfx.meow();st=1.4}if(st>0){st-=dt;say.visible=true;const k=Math.min(1,(1.4-st)*6);say.scale.set(1.9*k,.71*k,1)}else say.visible=false};
+    g.userData.meow=()=>{mt=0}}
+  if(id==='dragon'){
+    const head=n('head'),mouth=n('mouth'),body=n('body');let fireT=0,fireAcc=0;const flames=[],fc=new THREE.Color(),fy=new THREE.Color('#fff27a'),fr=new THREE.Color('#ff3d1f'),mp=new THREE.Vector3();
+    for(let i=0;i<16;i++){const sp=new THREE.Sprite(own(new THREE.SpriteMaterial({map:glowTex,color:'#ffb030',transparent:true,depthWrite:false})));sp.visible=false;g.add(sp);flames.push({sp,l:0,v:new THREE.Vector3()})}
+    g.userData.fire=()=>{fireT=.8;sfx.fire()};
+    extra=dt=>{body.userData.fire=fireT>0;
+      if(fireT>0){fireT-=dt;fireAcc+=dt;head.rotation.x=-.22;g.updateMatrixWorld(true);mouth.getWorldPosition(mp);const lp=g.worldToLocal(mp.clone());
+        while(fireAcc>.045){fireAcc-=.045;const f=flames.find(x=>x.l<=0);if(f){f.l=.55;f.sp.position.set(lp.x+rnd(-.08,.08),lp.y,lp.z);f.v.set(rnd(-.7,.7),rnd(-.1,.7),rnd(6.5,8.5));f.sp.visible=true}}
+        const dx=Math.sin(PL.rot),dz=Math.cos(PL.rot);for(let k=0;k<4;k++){const sp=rnd(6,10);emit(mp.x,mp.y,mp.z,dx*sp+rnd(-1.2,1.2),rnd(-.4,1.4),dz*sp+rnd(-1.2,1.2),pick(['#fff27a','#ffc93a','#ff8a1f','#ff4b2b']),rnd(.35,.7),-2.5)}}
+      flames.forEach(f=>{if(f.l<=0)return;f.l-=dt;if(f.l<=0){f.sp.visible=false;return}const t=1-f.l/.55;f.sp.position.addScaledVector(f.v,dt);f.sp.scale.setScalar(.5+t*2.6);f.sp.material.opacity=Math.min(1,f.l/.25);f.sp.material.color.copy(fc.copy(fy).lerp(fr,t))})}}
+  if(id==='fairy'){const halo=new THREE.Sprite(own(new THREE.SpriteMaterial({map:glowTex,color:'#c8fff0',transparent:true,depthWrite:false,opacity:.5})));halo.position.y=procH(id)*.75;halo.scale.setScalar(2.4);n('body').add(halo);halo.position.set(0,procH(id)*.6/s,0);halo.scale.setScalar(2.4/s)}
+  g.userData.tick=dt=>{hairTick(dt);if(extra)extra(dt)};
+  return g}
+function makeAstroDeco(){const g=makeGLB('astro');if(g){g.userData.tick=null;return g}return makeAstronaut()}
+
+function setPlayerModel(id){if(player){scene.remove(player);disposeOwn(player)}player=makeGLB(id)||MAKERS[id]();player.userData.cid=id;player.userData.base=player.scale.x;player.position.set(PL.x,0,PL.z);player.rotation.y=PL.rot;scene.add(player)}
 
 /* ================= décor ================= */
 function glowAt(p,x,y,z,size,col,add,flick){const s=new THREE.Sprite(own(new THREE.SpriteMaterial({map:glowTex,color:col,transparent:true,opacity:.8,depthWrite:false,blending:add?THREE.AdditiveBlending:THREE.NormalBlending})));s.position.set(x,y,z);s.scale.setScalar(size);p.add(s);
@@ -901,7 +978,7 @@ const BG={
       const shoots=[];for(let n=0;n<3;n++){const m=mk(geo('shoot',()=>new THREE.PlaneGeometry(9,.35)),own(new THREE.MeshBasicMaterial({map:stTex,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide}),true),0,-50,0,L.group,false);m.receiveShadow=false;shoots.push({m,t:rnd(0,4),vx:0,vz:0})}
       L.anims.push((dt,T)=>shoots.forEach(s=>{s.t-=dt;if(s.t<=0&&s.m.position.y<-40){const a=rnd(-.5,.5)+(Math.random()<.5?0:Math.PI),sp=rnd(28,40);s.vx=Math.cos(a)*sp;s.vz=Math.sin(a)*sp*.6;s.m.position.set(PL.x-Math.cos(a)*34,rnd(-12,-4),PL.z-14-Math.sin(a)*20);s.m.rotation.set(-Math.PI/2,0,-Math.atan2(s.vz,s.vx));s.life=2.2}
         if(s.life>0){s.life-=dt;s.m.position.x+=s.vx*dt;s.m.position.z+=s.vz*dt;if(s.life<=0){s.m.position.y=-50;s.t=rnd(1.5,5)}}}));
-      for(let n=0;n<6;n++){const side=n%2?1:-1,a=makeAstronaut();a.scale.setScalar(.9);a.position.set(side*rnd(11,17),rnd(1.5,4.5),rnd(5,-len-5));L.group.add(a);const ph=rnd(0,6),by=a.position.y;
+      for(let n=0;n<6;n++){const side=n%2?1:-1,a=makeAstroDeco();a.scale.setScalar(.9);a.position.set(side*rnd(11,17),rnd(1.5,4.5),rnd(5,-len-5));L.group.add(a);const ph=rnd(0,6),by=a.position.y;
         L.anims.push((dt,T)=>{a.rotation.z=Math.sin(T*.4+ph)*.6;a.rotation.x=Math.sin(T*.3+ph)*.4;a.rotation.y+=dt*.25;a.position.y=by+Math.sin(T*.8+ph)*.5;a.userData.anim(T,false,0)})}}};
 /* ================= construction d'une île ================= */
 function clearLevel(){if(!level)return;scene.remove(level.group);disposeOwn(level.group);level=null}
@@ -1566,11 +1643,11 @@ function boot(data){
   bindUI();refreshTitle();refreshSound();
   if(!window.THREE){$('err').classList.remove('hide');return}
   try{initGL()}catch(e){$('err').classList.remove('hide');return}
-  bindInput();G.nIsl=settings.islands;setPlayerModel(charId);buildIsland(0);placePlayer();
+  loadGLBs();bindInput();G.nIsl=settings.islands;setPlayerModel(charId);buildIsland(0);placePlayer();
   requestAnimationFrame(frame)}
 
 const hot=window.claude&&window.claude.hot;
-window.PM={G,PL,goTo,miniTap,settings,pickFact,choices,hint,story,dbg:{buildIsland,placePlayer,startMini,cleanupMini,getSave,async renderTheme(name,secs){const real=ac,keep={master:MUS.master,rev:MUS.rev,noise:MUS.noise};ac=new OfflineAudioContext(2,44100*secs,44100);MUS.master=null;audioInit();const song=compose(name),bus=ac.createGain();bus.connect(MUS.master);const send=ac.createGain();send.gain.value=song.th.rev;bus.connect(send);send.connect(MUS.rev);
+window.PM={G,PL,goTo,miniTap,settings,pickFact,choices,hint,story,dbg:{setPlayerModel,GLB,get player(){return player},buildIsland,placePlayer,startMini,cleanupMini,getSave,async renderTheme(name,secs){const real=ac,keep={master:MUS.master,rev:MUS.rev,noise:MUS.noise};ac=new OfflineAudioContext(2,44100*secs,44100);MUS.master=null;audioInit();const song=compose(name),bus=ac.createGain();bus.connect(MUS.master);const send=ac.createGain();send.gain.value=song.th.rev;bus.connect(send);send.connect(MUS.rev);
   let n=0;for(const e of song.ev){const t=.1+e.t*song.spb;if(t>secs-.5)break;mplay(e,t,bus,song.spb);n++}const buf=await ac.startRendering();ac=real;Object.assign(MUS,keep);const d=buf.getChannelData(0);let pk=0,ss=0;for(let i=0;i<d.length;i++){const v=Math.abs(d[i]);if(v>pk)pk=v;ss+=d[i]*d[i]}
   const pcm=new Int16Array(d.length);for(let i=0;i<d.length;i++)pcm[i]=Math.max(-1,Math.min(1,d[i]))*32767;let bin='';const u8=new Uint8Array(pcm.buffer);for(let i=0;i<u8.length;i+=8192)bin+=String.fromCharCode.apply(null,u8.subarray(i,i+8192));
   return{n,ev:song.ev.length,len:song.len,peak:pk,rms:Math.sqrt(ss/d.length),b64:btoa(bin)}}},get level(){return level},get M(){return M},get total(){return total},get mus(){return MUS.name},makeCode,readCode,setProg(t,o,c){total=t;owned=o;charId=c}};
