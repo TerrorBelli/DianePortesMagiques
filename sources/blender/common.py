@@ -8,7 +8,9 @@ def reset():
     bpy.ops.wm.read_factory_settings(use_empty=True)
 
 MATS = {}
-DEC = .22
+import os
+LOW = os.environ.get('LOW') == '1'
+DEC = .07 if LOW else .22
 def mat(name, color, rough=.55, metal=0.0, emit=None, emit_s=0.0):
     if name in MATS: return MATS[name]
     m = bpy.data.materials.new(name); m.use_nodes = True
@@ -80,7 +82,7 @@ def simple(name, parts, material, smooth=True):
     me = bpy.data.meshes.new(name); bm = bmesh.new()
     for p in parts:
         if p[0] == 'e':
-            bmesh.ops.create_uvsphere(bm, u_segments=24, v_segments=14, radius=1.0, matrix=_matrix(p[1], p[2], p[3]))
+            bmesh.ops.create_uvsphere(bm, u_segments=12 if LOW else 24, v_segments=8 if LOW else 14, radius=1.0, matrix=_matrix(p[1], p[2], p[3]))
         elif p[0] == 'cone':
             _, a, b, r1, r2, seg = p
             a, b = B(*a), B(*b); d = b - a; L = d.length
@@ -107,6 +109,7 @@ def attach(child, parent):
     child.matrix_world = mw
 
 def export(path):
+    if LOW: path = path.replace('.glb', '_npc.glb')
     bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', export_yup=True, export_apply=True,
                               export_materials='EXPORT', export_animations=False, export_cameras=False, export_lights=False)
 
@@ -121,6 +124,7 @@ def _catmull(pts, n):
     return out
 
 def lock(name, pts, width, material, side=(1, 0, 0), flat=.5, rings=28, seg=12, profile=None):
+    if LOW: rings, seg = 12, 6
     """Mèche de cheveux : ruban épais effilé qui suit une courbe (coordonnées jeu). Origine = racine."""
     C = _catmull(pts, rings - 1); root = C[0]
     sv = Vector(side)
