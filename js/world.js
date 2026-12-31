@@ -475,6 +475,10 @@ function buildTerrain(L, zn, S, T, grp) {
   return { top, x0, z0, size, cliffRings: ring, depth };
 }
 /* ---------- texture peinte du sol ---------- */
+const LAWN = {};
+function lawnTile(T) { const key = T.lawn.cols.join(); if (LAWN[key]) return LAWN[key]; const c = document.createElement('canvas'); c.width = c.height = 512; const x = c.getContext('2d'); srand(77);
+  for (let i = 0; i < T.lawn.n / 4; i++) { const px = rr(-8, 520), py = rr(-8, 520), a = rr(-.7, .7) - 1.57, l = rr(4, 10); x.strokeStyle = pk(T.lawn.cols); x.globalAlpha = rr(.35, .8); x.lineWidth = rr(2, 4); x.beginPath(); x.moveTo(px, py); x.lineTo(px + Math.cos(a) * l, py + Math.sin(a) * l); x.stroke(); }
+  return LAWN[key] = c; }
 function paintGround(zn, TR, T, marks) {
   const N = T.texRes || 512, k = N / TR.size, X = x => (x - TR.x0) * k, Z = z => (z - TR.z0) * k;
   srand(zn.k * 31 + 7);
@@ -482,6 +486,9 @@ function paintGround(zn, TR, T, marks) {
     x.fillStyle = T.ground[0]; x.fillRect(0, 0, N, N);
     for (let i = 0; i < 260; i++) { const px = rr(0, N), py = rr(0, N), r = rr(10, 46) * N / 512, c = pk(T.ground); const g = x.createRadialGradient(px, py, 0, px, py, r); g.addColorStop(0, c); g.addColorStop(1, 'rgba(0,0,0,0)'); x.globalAlpha = rr(.25, .6); x.fillStyle = g; x.fillRect(px - r, py - r, 2 * r, 2 * r); }
     x.globalAlpha = 1;
+    if (T.lawn) { const tile = lawnTile(T), pat = x.createPattern(tile, 'repeat'); if (pat.setTransform) pat.setTransform(new DOMMatrix().translate(rr(0, 512), rr(0, 512)).rotate(rr(0, 360)).scale(N / 1024));
+      x.globalAlpha = .9; x.fillStyle = pat; x.fillRect(0, 0, N, N); x.globalAlpha = 1;
+      for (let i = 0; i < 40; i++) { const px = rr(0, N), py = rr(0, N), r = rr(8, 22) * N / 512; for (let j = 0; j < 14; j++) { x.fillStyle = pk(T.lawn.flowers || ['#ffffff']); x.globalAlpha = .9; x.beginPath(); x.arc(px + rr(-r, r), py + rr(-r, r), rr(1.2, 2.4) * N / 512, 0, 7); x.fill(); } } x.globalAlpha = 1; }
     if (T.paint) T.paint(x, X, Z, k, zn, marks);
     /* chemin */
     const P = marks.path; if (P && T.path) { const pw = (T.pathW || 2.2) * k;
@@ -591,21 +598,45 @@ const PROPS = {
     [-1, 1].forEach(t => box(b.solid, x + t * .5, 1, z, .08, 1.3, .08, C('#7a5236'))); b.solid.geo(CONE(4), mtx(x, 1.85, z, 0, .785, 0, .95, .55, .95), C('#b8452c')); }
 };
 
+/* ---------- modèles Blender (props) : fusion dans les lots ou clones animés ---------- */
+const BAKE = {};
+const asset = n => (window.GLB && window.GLB['p_' + n]) ? window.GLB['p_' + n].scene : null;
+const clone = n => { const a = asset(n); if (!a) return null; const c = a.clone(true); c.traverse(o => { if (o.isMesh) { o.castShadow = !(o.material && o.material.transparent); o.receiveShadow = true; } }); return c; };
+function baked(n) { if (BAKE[n]) return BAKE[n]; const sc = asset(n); if (!sc) return null; sc.updateMatrixWorld(true); const out = { solid: [], shiny: [], glow: [] };
+  sc.traverse(o => { if (!o.isMesh) return; for (let p = o; p; p = p.parent) if (/^(flame|beacon)/.test(p.name)) return;
+    const m = o.material, em = m.emissive ? m.emissive.r + m.emissive.g + m.emissive.b : 0, k = em > .15 ? 'glow' : (m.metalness > .35 ? 'shiny' : 'solid');
+    out[k].push({ g: o.geometry, m: o.matrixWorld.clone(), c: k === 'glow' ? m.color.clone().lerp(m.emissive, .5).multiplyScalar(1.1) : m.color.clone() }); });
+  return BAKE[n] = out; }
+function stamp(b, n, x, y, z, ry = 0, s = 1) { const B = baked(n); if (!B) return false; const M0 = mtx(x, y, z, 0, ry, 0, s); ['solid', 'shiny', 'glow'].forEach(k => B[k].forEach(it => b[k].geo(it.g, M0.clone().multiply(it.m), it.c))); return true; }
+const faceTo = (x, z, tx, tz) => Math.atan2(tx - x, tz - z);
+let KANJI = null;
+function kanjiMat() { if (KANJI) return KANJI; const t = cvs(128, 256, (x) => { x.fillStyle = '#6e695f'; x.fillRect(0, 0, 128, 256); x.fillStyle = '#2a2622'; x.font = 'bold 72px serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; ['夢', '花', '道'].forEach((k, i) => x.fillText(k, 64, 48 + i * 80)); });
+  return KANJI = new THREE.MeshStandardMaterial({ map: t, roughness: .9 }); }
+
 /* ---------- vie et mouvement (objets animés) ---------- */
 const stdM = (c, o = {}) => own(new THREE.MeshStandardMaterial(Object.assign({ color: c, roughness: .7 }, o)));
 function wingTex(c1, c2) { const k = 'wing' + c1 + c2; if (TEX[k]) return TEX[k]; TEX[k] = cvs(128, 128, (x) => { x.translate(64, 64);
   [[1, -1], [1, 1]].forEach(([sx, sy]) => { x.save(); x.scale(1, sy); x.beginPath(); x.moveTo(0, 0); x.bezierCurveTo(10, -60, 62, -62, 58, -16); x.bezierCurveTo(56, 0, 20, 2, 0, 0); x.fillStyle = c1; x.fill(); x.lineWidth = 4; x.strokeStyle = '#3a2a40'; x.stroke();
     x.fillStyle = c2; x.beginPath(); x.arc(36, -26, 9, 0, 7); x.fill(); x.restore(); }); }); return TEX[k]; }
 const LIFE = {
+  skeletons(L, list) { list.forEach(([x, z, mode], i) => { const g = clone('skeleton'); if (!g) return; const n = k => g.getObjectByName(k), body = n('body'), head = n('head'), jaw = n('jaw'), aL = n('armL'), aR = n('armR'), fL = n('foreL'), fR = n('foreR'), lL = n('legL'), lR = n('legR'), sL = n('shinL'), sR = n('shinR');
+      g.scale.setScalar(.95); g.position.set(x, 0, z); L.group.add(g); const ph = rr(0, 6); let px = x, pz = z, ang = rr(0, 6.28), tx = x, tz = z;
+      L.anims.push((dt, T) => { const t = T + ph;
+        if (mode === 'wave') { const P = U.uPlayer.value; g.rotation.y = Math.atan2(P.x - g.position.x, P.z - g.position.z);
+          aR.rotation.set(0, 0, 0); aR.rotation.y = 0; aR.rotation.x = 0; aR.rotation.z = -2.5; fR.rotation.z = -.4 + Math.sin(t * 6) * .55; aL.rotation.z = .15; head.rotation.z = Math.sin(t * 3) * .12; jaw.rotation.x = Math.max(0, Math.sin(t * 5)) * .25; body.position.y = Math.abs(Math.sin(t * 3)) * .04; }
+        else { const d = Math.hypot(tx - px, tz - pz); if (d < .3) { const a = rr(0, 6.28), r = rr(.5, 2.2); tx = x + Math.cos(a) * r; tz = z + Math.sin(a) * r; }
+          const want = Math.atan2(tx - px, tz - pz); ang += Math.atan2(Math.sin(want - ang), Math.cos(want - ang)) * Math.min(1, dt * 1.5); const sp = .35 * dt; px += Math.sin(ang) * sp; pz += Math.cos(ang) * sp; g.position.x = px; g.position.z = pz; g.rotation.y = ang;
+          [aL, aR].forEach((a, k) => { a.rotation.x = -1.45 + Math.sin(t * 1.3 + k) * .08; a.rotation.z = 0; }); fL.rotation.x = fR.rotation.x = -.1; const w = Math.sin(t * 2.6); lL.rotation.x = w * .35; lR.rotation.x = -w * .35; sL.rotation.x = Math.max(0, -w) * .4; sR.rotation.x = Math.max(0, w) * .4; body.position.y = Math.abs(Math.cos(t * 2.6)) * .04; head.rotation.x = .15 + Math.sin(t * 1.3) * .05; jaw.rotation.x = .15; } }); }); },
+  ufo(L, x, y, z) { const g = clone('ufo'); if (!g) return; g.scale.setScalar(.8); L.group.add(g); const ph = rr(0, 6); L.anims.push((dt, T) => { g.position.set(x + Math.sin(T * .4 + ph) * 2, y + Math.sin(T * 1.3 + ph) * .35, z + Math.cos(T * .3 + ph) * 1.5); g.rotation.y = T * .8; g.rotation.z = Math.sin(T * .9 + ph) * .08; }); },
   butterflies(L, n, pal) { const geo = geoC('bwing', () => { const g = new THREE.PlaneGeometry(.32, .32); g.translate(.16, 0, 0); return g; });
     for (let i = 0; i < n; i++) { const c = pk(pal), m = own(new THREE.MeshBasicMaterial({ map: wingTex(c[0], c[1]), transparent: true, alphaTest: .4, side: THREE.DoubleSide })), g = new THREE.Group();
       const wl = new THREE.Mesh(geo, m), wr = new THREE.Mesh(geo, m); wr.scale.x = -1; g.add(wl, wr); L.group.add(g); const ph = rr(0, 6), sp = rr(.5, .9), rad = rr(2.5, 6), hy = rr(.6, 1.6), ox = rr(-2, 2), oz = rr(-3, 2);
       L.anims.push((dt, T) => { const P = U.uPlayer.value, a = T * sp * .4 + ph, x = P.x + ox + Math.cos(a) * rad, z = P.z + oz + Math.sin(a * 1.3) * rad * .7;
-        g.position.set(x, hy + Math.sin(T * 3 + ph) * .3, z); g.rotation.set(0, -a * 1.1, 0); const f = Math.sin(T * 16 + ph) * 1.1; wl.rotation.set(-1.2, f, 0); wr.rotation.set(-1.2, -f, 0); }); } },
+        g.position.set(x, P.y + hy + Math.sin(T * 3 + ph) * .3, z); g.rotation.set(0, -a * 1.1, 0); const f = Math.sin(T * 16 + ph) * 1.1; wl.rotation.set(-1.2, f, 0); wr.rotation.set(-1.2, -f, 0); }); } },
   birds(L, n, col, h) { const m = stdM(col || '#3a3440', { side: THREE.DoubleSide }), wg = geoC('birdw', () => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, .18, 0, 0, -.12, .7, 0, -.05], 3)); g.computeVertexNormals(); return g; });
     for (let i = 0; i < n; i++) { const g = new THREE.Group(); g.scale.setScalar(.55); const b = new THREE.Mesh(geoC('birdb', () => new THREE.SphereGeometry(.12, 8, 6)), m); b.scale.set(.8, .7, 2); g.add(b);
       const wl = new THREE.Mesh(wg, m), wr = new THREE.Mesh(wg, m); wr.scale.x = -1; g.add(wl, wr); L.group.add(g); const ph = i * .5, r = 9 + i * .7, sp = .22 + i * .01, y = (h || 8) + i * .25;
-      L.anims.push((dt, T) => { const P = U.uPlayer.value, a = T * sp + ph; g.position.set(P.x + Math.cos(a) * r, y + Math.sin(T * .7 + i) * .6, P.z - 4 + Math.sin(a) * r * .6); g.rotation.y = -a; const f = Math.sin(T * 9 + i) * .7; wl.rotation.z = f; wr.rotation.z = -f; }); } },
+      L.anims.push((dt, T) => { const P = U.uPlayer.value, a = T * sp + ph; g.position.set(P.x + Math.cos(a) * r, P.y + y + Math.sin(T * .7 + i) * .6, P.z - 4 + Math.sin(a) * r * .6); g.rotation.y = -a; const f = Math.sin(T * 9 + i) * .7; wl.rotation.z = f; wr.rotation.z = -f; }); } },
   koi(L, cx, cz, r, n, y) { const cols = [['#ff7a2a', '#ffffff'], ['#ffffff', '#e83a2a'], ['#ffb02a', '#ffffff'], ['#f4f4f4', '#202020']];
     for (let i = 0; i < n; i++) { const [a, bcol] = pk(cols), g = new THREE.Group(), m = stdM(a, { roughness: .4 }), m2 = stdM(bcol, { roughness: .4 });
       const body = new THREE.Mesh(geoC('koib', () => new THREE.SphereGeometry(.12, 10, 8)), m); body.scale.set(1, .55, 2.6); g.add(body);
@@ -635,7 +666,10 @@ const LIFE = {
       const bk = new THREE.Mesh(BOX(), stdM('#8a5a35')); bk.scale.set(.5, .35, .5); g.add(bk); L.group.add(g);
       const side = i % 2 ? 1 : -1, x0 = side * rr(10, 15), z0 = -rr(0, len), ph = rr(0, 6);
       L.anims.push((dt, T) => { g.position.set(x0 + Math.sin(T * .1 + ph) * 2, 3 + Math.sin(T * .3 + ph) * 1.5, z0 + Math.cos(T * .08 + ph) * 3); g.rotation.y = T * .1 + ph; }); } },
-  ferris(L, x, y, z, a) { const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = -a; L.group.add(g); const st = stdM('#e8ebf5', { metalness: .3, roughness: .4 });
+  ferris(L, x, y, z, a) { const fr = clone('ferris'), cabA = asset('ferris_cab'); if (fr && cabA) { fr.position.set(x, y, z); fr.rotation.y = -a; fr.scale.setScalar(.85); L.group.add(fr); const wh = fr.getObjectByName('wheel'), cabs = [], cc = ['#ff7eb6', '#7cc8ff', '#ffd23f', '#7fdc9f', '#b48cff', '#ff8a3d', '#ff7eb6', '#7cc8ff'];
+      for (let i = 0; i < 8; i++) { const cb = clone('ferris_cab'); cb.traverse(o => { if (o.isMesh && o.name === 'cab') o.material = stdM(cc[i]); }); fr.add(cb); cabs.push([cb, i / 8 * 6.28]); }
+      L.anims.push((dt, T) => { const q = T * .22; if (wh) wh.rotation.z = q; cabs.forEach(([c, an]) => c.position.set(Math.cos(an + q) * 2.6, 3.3 + Math.sin(an + q) * 2.6, 0)); }); return; }
+    const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = -a; L.group.add(g); const st = stdM('#e8ebf5', { metalness: .3, roughness: .4 });
     [-1, 1].forEach(s => { [-1, 1].forEach(t => { const leg = new THREE.Mesh(CYL(6), st); leg.scale.set(.07, 3.3, .07); leg.position.set(t * .9, 1.5, s * .5); leg.rotation.z = -t * .27; g.add(leg); }); });
     const wh = new THREE.Group(); wh.position.y = 3; g.add(wh); const ring = new THREE.Mesh(geoC('fring', () => new THREE.TorusGeometry(2.1, .05, 6, 40)), st); wh.add(ring);
     const cabs = []; const cc = ['#ff7eb6', '#7cc8ff', '#ffd23f', '#7fdc9f', '#b48cff', '#ff8a3d'];
@@ -647,7 +681,9 @@ const LIFE = {
     const head = new THREE.Group(); head.position.y = 1.2; g.add(head); const d = new THREE.Mesh(geoC('dishH', () => new THREE.SphereGeometry(.9, 16, 8, 0, 6.29, 0, 1.1)), w); d.rotation.x = -1.1; d.castShadow = true; head.add(d);
     const ant = new THREE.Mesh(CYL(4), w); ant.scale.set(.03, .7, .03); ant.rotation.x = .45; ant.position.set(0, .3, .25); head.add(ant);
     L.anims.push((dt, T) => { head.rotation.y = T * .35; }); },
-  rover(L, x, z, a, len) { const g = new THREE.Group(); L.group.add(g); const w = stdM('#f2f2f6'), dk = stdM('#3a3f4a'), gold = stdM('#ffd76a', { metalness: .6, roughness: .3 });
+  rover(L, x, z, a, len) { const gg = clone('rover'); if (gg) { L.group.add(gg); gg.scale.setScalar(.9); const W = []; for (let k = 0; k < 6; k++) { const w = gg.getObjectByName('wheel' + k); if (w) W.push(w); } const cx = Math.cos(a), cz = Math.sin(a);
+      L.anims.push((dt, T) => { const u = Math.sin(T * .25), p = u * len / 2; gg.position.set(x + cx * p, 0, z + cz * p); gg.rotation.y = Math.atan2(cx, cz) + (Math.cos(T * .25) > 0 ? 0 : Math.PI); W.forEach(w => w.rotation.x = -T * 2.5); }); return; }
+    const g = new THREE.Group(); L.group.add(g); const w = stdM('#f2f2f6'), dk = stdM('#3a3f4a'), gold = stdM('#ffd76a', { metalness: .6, roughness: .3 });
     const body = new THREE.Mesh(BOX(), w); body.scale.set(.9, .35, 1.3); body.position.y = .45; body.castShadow = true; g.add(body); const pan = new THREE.Mesh(BOX(), stdM('#3b6fd8', { metalness: .4, roughness: .3 })); pan.scale.set(1.3, .04, .8); pan.position.y = .68; g.add(pan);
     const cam = new THREE.Mesh(BOX(), gold); cam.scale.set(.2, .2, .2); cam.position.set(0, 1.05, .5); g.add(cam); const mast = new THREE.Mesh(CYL(5), dk); mast.scale.set(.04, .4, .04); mast.position.set(0, .82, .5); g.add(mast);
     const wheels = []; [-1, 1].forEach(s => [-.45, 0, .45].forEach(t => { const wl = new THREE.Mesh(geoC('rwheel', () => new THREE.CylinderGeometry(.16, .16, .12, 10)), dk); wl.rotation.z = Math.PI / 2; wl.position.set(s * .5, .16, t); g.add(wl); wheels.push(wl); }));
@@ -669,7 +705,7 @@ const LIFE = {
 /* nuages flottants doux : tous fusionnés en un seul nuage de points par île */
 const CLOUDU = { uScale: { value: 900 } };
 function cloudBank(L, x, y, z, s, col, n, dark, alpha) { const B = L.wClouds || (L.wClouds = { p: [], c: [], s: [], a: [] }), c = C(col || '#ffffff').multiplyScalar(dark ? .75 : 1);
-  for (let i = 0; i < (n || 5); i++) { B.p.push(x + rr(-1.4, 1.4) * s, y + rr(-.25, .35) * s, z + rr(-.8, .8) * s); const sh = .9 + .1 * R(); B.c.push(c.r * sh, c.g * sh, c.b * sh); B.s.push(rr(2.4, 3.3) * s); B.a.push(alpha === undefined ? 1 : alpha); } }
+  for (let i = 0; i < (n || 5); i++) { B.p.push(x + rr(-1.4, 1.4) * s, y + (L.wY || 0) + rr(-.25, .35) * s, z + rr(-.8, .8) * s); const sh = .9 + .1 * R(); B.c.push(c.r * sh, c.g * sh, c.b * sh); B.s.push(rr(2.4, 3.3) * s); B.a.push(alpha === undefined ? 1 : alpha); } }
 function cloudFlush(L) { const B = L.wClouds; if (!B || !B.s.length) return; L.wClouds = null;
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(B.p, 3)); g.setAttribute('aCol', new THREE.Float32BufferAttribute(B.c, 3)); g.setAttribute('aSize', new THREE.Float32BufferAttribute(B.s, 1)); g.setAttribute('aAlpha', new THREE.Float32BufferAttribute(B.a, 1)); g.computeBoundingSphere();
   const u = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { map: { value: cloudTex() } }]); u.uScale = CLOUDU.uScale;
@@ -763,11 +799,11 @@ function stalactites(ctx, n, cols, glow) { const { zn, S, T, b } = ctx, dep = T.
 const THEMES = {
   prairie: {
     env: { top: '#3f8ff0', mid: '#cfe8ff', bot: '#eef6ff', sun: [.45, .62, .64], sunC: '#fff2c8', wisp: .55, wispC: '#ffffff', sea: ['#ffffff', '#bcd2ef'], seaY: -24, fog: ['#d7ebff', 42, 125], hemi: ['#ffffff', '#8cc47a', .7], light: ['#fff1d8', 1.05], cloud: '#ffffff' },
-    ground: ['#67bd52', '#74c65a', '#5aae47', '#86d065', '#6dbf55'], path: ['#d2ab7f', '#c49a6c', '#9d7a56'], pathW: 2, detail: .32,
+    ground: ['#67bd52', '#74c65a', '#5aae47', '#86d065', '#6dbf55'], lawn: { n: 26000, cols: ['#4f9e3c', '#8fd86a', '#5fb048', '#a6e27a', '#3f8a32'], flowers: ['#ffffff', '#fff3a0', '#ffc0dc'] }, texRes: 1024, rise: .9, path: ['#d2ab7f', '#c49a6c', '#9d7a56'], pathW: 2, detail: .32,
     pathDeco: PAINT.stones(['#b9a79a', '#d8cbbd', '#a8968a', '#e2d6c6'], .13, .8, .8),
     plaza: PAINT.plazaRound('#c9a77f', '#d7b68d', '#b89068'),
-    grass: { dens: 44, cols: ['#6cc252', '#80d060', '#5fb04a', '#9ade72', '#76c85c'], h: [.2, .4], patch: .2, root: .55 },
-    hills: 1.3, lip: .42, rock: ['#8d6a4c', '#a88262', '#7a5c42', '#c09a70'], rimCol: '#4f8a38', depth: 8,
+    grass: null,
+    hills: 2.4, lip: .42, rock: ['#8d6a4c', '#a88262', '#7a5c42', '#c09a70'], rimCol: '#4f8a38', depth: 8,
     plan(c) { const { zn, S } = c; if (zn.k % 3 === 1) { const a = lobeA(S, zn), p = at(zn, a, zn.r + .6); c.flat(p.x, p.z, 2.2); c.feat = { pond: p, a }; } else if (zn.k % 3 === 2) { const a = lobeA(S, zn), p = at(zn, a, zn.r + 1.1); c.flat(p.x, p.z, 1.6); c.feat = { mill: p, a }; } },
     zone(c) { const { zn, b, S, L } = c, F = c.feat || {};
       if (F.pond) { pond(c, F.pond.x, F.pond.z, 1.5, { deep: '#2f8fc0', shallow: '#7fd6e6' }); const R2 = S.rad(F.a); stream(c, F.pond.x + Math.cos(F.a) * 1.2, F.pond.z + Math.sin(F.a) * 1.2, zn.x + Math.cos(F.a) * (R2 + .1), zn.z + Math.sin(F.a) * (R2 + .1), .7); waterfall(c, F.a, { w: .9 });
@@ -788,11 +824,11 @@ const THEMES = {
   },
   forest: {
     env: { top: '#0c0a2e', mid: '#2d2470', bot: '#1a1440', sun: [-.3, .5, -.8], sunC: '#c8d0ff', stars: 1, wisp: .25, wispC: '#7a5fd0', sea: ['#4a3a8f', '#1d164a'], seaY: -24, fog: ['#271f5c', 26, 88], hemi: ['#b4a8ff', '#2a2458', .82], light: ['#c4ceff', .75], cloud: '#5a4aa0' },
-    ground: ['#2d8270', '#34907a', '#277262', '#3a9a82', '#2c7a6a'], path: ['#5a4a72', '#4a3d62', '#3a3050'], pathW: 2, detail: .4, edgeDark: .3,
+    ground: ['#2d8270', '#34907a', '#277262', '#3a9a82', '#2c7a6a'], lawn: { n: 24000, cols: ['#1f6a5a', '#3fb09a', '#2a8a7a', '#5fd0c0', '#1a5a50'], flowers: ['#9fffe8', '#ffb3f0', '#c9b0ff'] }, texRes: 1024, rise: 1, path: ['#5a4a72', '#4a3d62', '#3a3050'], pathW: 2, detail: .4, edgeDark: .3,
     pathDeco: (x, X, Z, k, P, pw) => { PAINT.stones(['#9e93c4', '#b9b0dd', '#8a80b0'], .2, .55, .45)(x, X, Z, k, P, pw); PAINT.along(P, 1.1, (px, pz) => { const g = x.createRadialGradient(X(px), Z(pz), 0, X(px), Z(pz), .7 * k); g.addColorStop(0, 'rgba(140,255,240,.35)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(X(px) - k, Z(pz) - k, 2 * k, 2 * k); }); },
     plaza: PAINT.plazaRound('#4a3d62', '#5d4f7c', '#8fffe8'),
-    grass: { dens: 38, cols: ['#2a8a74', '#33a086', '#1f7563', '#3aa8a0', '#2b7f8a'], h: [.22, .46], patch: .22, root: .35 },
-    hills: 1.6, lip: .45, rock: ['#3d2f5e', '#4a3a72', '#2e2448', '#5a4888'], rimCol: '#1d5a4c', depth: 8.5,
+    grass: null,
+    hills: 2.6, lip: .45, rock: ['#3d2f5e', '#4a3a72', '#2e2448', '#5a4888'], rimCol: '#1d5a4c', depth: 8.5,
     zone(c) { const { zn, b } = c;
       c.trees(2, [{ t: 'giant', s: [.7, .85], o: { glow: ['#9fffe8', '#ffb3f0', '#fff38a'] } }], 'lobe', { r: 2.2 });
       c.trees(3, [{ t: 'fir', s: [.75, 1], o: { leaf: '#2f6f8a', h: 4 } }, { t: 'fir', s: [.7, .95], o: { leaf: '#3f5aa0', h: 3.6 } }], 'lobe', { r: 1.4 });
@@ -827,12 +863,12 @@ const THEMES = {
   },
   egypt: {
     env: { top: '#ffb04a', mid: '#ffe6b0', bot: '#fff1d6', sun: [.55, .6, -.58], sunC: '#fff1c0', wisp: .3, wispC: '#fff5e0', sea: ['#f6dcaa', '#e8b878'], seaY: -24, fog: ['#f5dcb0', 40, 120], hemi: ['#fff4dc', '#e2ae6c', .72], light: ['#ffe2a8', 1.1], cloud: '#fbe5bb' },
-    ground: ['#efcd8a', '#f4d699', '#e6c07a', '#f8dfa8', '#e9c584'], path: ['#d9b472', '#caa262', '#b58e52'], pathW: 2.2, detail: .3,
+    ground: ['#efcd8a', '#f4d699', '#e6c07a', '#f8dfa8', '#e9c584'], lawn: { n: 9000, cols: ['#e0b870', '#fbe6b4', '#d8ac62'], flowers: ['#c89a58'] }, texRes: 1024, rise: .8, path: ['#d9b472', '#caa262', '#b58e52'], pathW: 2.2, detail: .3,
     paint: (x, X, Z, k) => { x.strokeStyle = 'rgba(190,140,70,.28)'; x.lineWidth = 2; for (let i = 0; i < 70; i++) { const y0 = rr(0, 512), x0 = rr(0, 512); x.beginPath(); for (let j = 0; j < 12; j++) { const px = x0 + j * 9, py = y0 + Math.sin(j * .7 + y0) * 4; j ? x.lineTo(px, py) : x.moveTo(px, py); } x.stroke(); } },
     pathDeco: PAINT.slabs(['#e8cf98', '#dcc088', '#f0d8a8'], 1.9, .95),
     plaza: PAINT.plazaRound('#d2ae6a', '#e8cf98', '#b08848'),
-    grass: { dens: 5, cols: ['#d8c27a', '#c8b06a', '#e0cc8a', '#a8b060'], h: [.25, .45], patch: .35, w: 1.2, root: .75 },
-    hills: 2.2, lip: .35, rock: ['#d9a25e', '#e8b874', '#c48a4a', '#f0c88a'], rimCol: '#e8c07a', depth: 8,
+    grass: null,
+    hills: 3, lip: .35, rock: ['#d9a25e', '#e8b874', '#c48a4a', '#f0c88a'], rimCol: '#e8c07a', depth: 8,
     plan(c) { const { zn, S } = c; if (zn.k % 2 === 0) { const a = lobeA(S, zn), p = at(zn, a, zn.r + .8); c.flat(p.x, p.z, 2.6); c.feat = { oasis: p, a }; } },
     zone(c) { const { zn, b } = c, F = c.feat || {};
       if (F.oasis) { pond(c, F.oasis.x, F.oasis.z, 1.6, { deep: '#1f9ab0', shallow: '#6fe0d0' }); for (let i = 0; i < 5; i++) { const q = i / 5 * 6.28 + rr(-.3, .3); PLANTS.reeds(b, F.oasis.x + Math.cos(q) * 1.75, F.oasis.z + Math.sin(q) * 1.75, .8, { col: '#7a9a3a', cat: 1 }); }
@@ -849,12 +885,12 @@ const THEMES = {
   },
   halloween: {
     env: { top: '#0b0618', mid: '#3a1a52', bot: '#1a0e2a', sun: [.5, .35, -.78], sunC: '#ffe2a0', stars: .8, wisp: .35, wispC: '#5a3a7a', sea: ['#4a2f6a', '#1a1030'], seaY: -20, fog: ['#2a1840', 24, 84], hemi: ['#ad9ee0', '#2a1c38', .78], light: ['#c8d0ff', .72], cloud: '#4a3668' },
-    ground: ['#4a4256', '#544a60', '#433b4e', '#5c5068', '#47454a'], path: ['#5a5466', '#4a4556', '#2e2a36'], pathW: 2.1, detail: .45, edgeDark: .35,
+    ground: ['#4a4256', '#544a60', '#433b4e', '#5c5068', '#47454a'], lawn: { n: 20000, cols: ['#3a3446', '#5e6a4a', '#6a6078', '#2e2a36', '#4f5a3e'], flowers: ['#7a7488', '#9aff9a'] }, texRes: 1024, rise: .9, path: ['#5a5466', '#4a4556', '#2e2a36'], pathW: 2.1, detail: .45, edgeDark: .35,
     pathDeco: PAINT.stones(['#7a7488', '#8a8498', '#6a6478', '#9a94a6'], .22, .75, .7),
     plaza: PAINT.plazaRound('#4a4556', '#5f586e', '#7fff9a'),
     paint: (x) => { SPECK(x, 160, ['#2a2430', '#5a4f3a', '#3a4a2a'], 5); },
-    grass: { dens: 14, cols: ['#5a5a48', '#6a6450', '#4a5040', '#6a5a6e'], h: [.25, .5], patch: .3, root: .4 },
-    hills: 1.1, lip: .4, rock: ['#3a3446', '#2a2434', '#4a4258', '#33303d'], rimCol: '#2e2a36', depth: 8.5,
+    grass: null,
+    hills: 2.2, lip: .4, rock: ['#3a3446', '#2a2434', '#4a4258', '#33303d'], rimCol: '#2e2a36', depth: 8.5,
     plan(c) { const { zn, S } = c; if (zn.k % 3 === 1) { const a = lobeA(S, zn), p = at(zn, a, zn.r + 1); c.flat(p.x, p.z, 2); c.feat = { crypt: p, a }; } },
     zone(c) { const { zn, b, L } = c, F = c.feat || {};
       if (F.crypt) { const { x, z } = F.crypt, a = F.a + Math.PI, st = C('#6a6478'), dk = C('#2e2a36'); box(b.solid, x, 1.1, z, 2.2, 2.2, 1.8, st, -a + Math.PI / 2); box(b.solid, x, .08, z, 2.6, .16, 2.2, dk, -a + Math.PI / 2);
@@ -863,13 +899,14 @@ const THEMES = {
         b.glow.geo(BOX(), mtx(x + Math.cos(a) * .92, .75, z + Math.sin(a) * .92, 0, -a + Math.PI / 2, 0, .8, 1.3, .05), C('#7fff9a')); c.light(x + Math.cos(a) * 1.6, z + Math.sin(a) * 1.6, 2, 'rgba(110,255,150,1)', .5);
         cone(b.solid, x, 3.5, z, .08, .5, dk, 4); box(b.solid, x, 3.55, z, .35, .08, .08, dk, -a); c.reserve(x, z, 1.7); c.ao(x, z, 2.2, .45); LIFE.ghosts(L, x, z, 2); }
       c.trees(3, [{ t: 'dead', s: [.85, 1.15], o: { bark: '#241a2c', moss: '#7a8a6a' } }, { t: 'dead', s: [.7, .9], o: { bark: '#3a2a2a', moss: '#5a6a4a', h: 1.2 } }], 'lobe', { r: 1.3, aoA: .3 });
-      c.many(6, 'lobe', .5, (b, x, z, s, p) => PROPS.grave(b, x, z, p.a + Math.PI / 2 + rr(-.3, .3), Math.floor(rr(0, 4)), { moss: R() < .5 ? '#4a5a3a' : null }), { aoA: .3 });
-      c.many(2, 'ring', .4, (b, x, z, s, p) => PROPS.grave(b, x, z, p.a + Math.PI / 2, Math.floor(rr(0, 3)), {}), {});
+      c.many(7, 'lobe', .55, (b, x, z, s, p) => { if (!stamp(b, pk(['grave_round', 'grave_cross', 'grave_obelisk', 'grave_broken', 'grave_round']), x, 0, z, faceTo(x, z, zn.x, zn.z) + rr(-.35, .35), s)) PROPS.grave(b, x, z, p.a + Math.PI / 2, Math.floor(rr(0, 4)), {}); }, { aoA: .3, s: [.95, 1.2] });
+      c.many(2, 'ring', .45, (b, x, z, s, p) => { if (!stamp(b, pk(['grave_round', 'grave_cross', 'grave_obelisk', 'grave_broken', 'grave_round']), x, 0, z, faceTo(x, z, zn.x, zn.z) + rr(-.3, .3), s)) PROPS.grave(b, x, z, p.a + Math.PI / 2, Math.floor(rr(0, 3)), {}); }, { s: [.9, 1.1] });
       c.many(1, 'lobe', 1, (b, x, z, s, p) => PROPS.ironFence(b, x, z, p.a + Math.PI / 2, 3.2), { ao: false });
       c.many(4, 'lobe', .5, (b, x, z, s) => { PROPS.pumpkin(b, x, z, s, { lit: true }); c.light(x, z, 1.5, 'rgba(255,150,40,1)', .7); }, { s: [.8, 1.3], ao: false });
       c.many(2, 'ring', .4, (b, x, z, s) => { PROPS.pumpkin(b, x, z, s * .7, { lit: R() < .6 }); c.light(x, z, 1.1, 'rgba(255,150,40,1)', .5); }, { s: [.8, 1.1], ao: false });
-      c.many(1, 'ring', .4, (b, x, z) => { PROPS.lampPost(b, x, z, { iron: '#1d1a24', light: '#9dff9a', h: 2.2 }); c.light(x, z, 2.2, 'rgba(120,255,140,1)', .45); }, { ao: false });
-      const sk = ext('deco'); if (sk) c.many(zn.k % 2 ? 2 : 1, 'ring', .5, (b, x, z, s2, p) => { const o = sk('skeleton', L.P, c.grp); o.position.set(x, 0, z); o.rotation.y = Math.atan2(zn.x - x, zn.z - z); }, { aoA: .2 });
+      c.many(2, 'ring', .4, (b, x, z) => { if (!stamp(b, 'lamp_gothic', x, 0, z, rr(0, 6.28), 1)) PROPS.lampPost(b, x, z, { iron: '#1d1a24', light: '#9dff9a', h: 2.2 }); c.light(x, z, 2.4, 'rgba(160,255,120,1)', .5); }, { ao: false });
+      const skl = []; for (let i = 0; i < (zn.k % 2 ? 3 : 2); i++) { const p = c.pick(i === 0 ? 'ring' : 'lobe', 1.2); if (p) { skl.push([p.x, p.z, i === 0 ? 'wave' : (R() < .6 ? 'walk' : 'wave')]); c.reserve(p.x, p.z, 1); } }
+      if (asset('skeleton')) LIFE.skeletons(L, skl.map(q => [q[0], q[1], q[2]])); else { const sk = ext('deco'); if (sk) skl.forEach(([x, z]) => { const o = sk('skeleton', L.P, c.grp); o.position.set(x, 0, z); }); }
       const wp = []; for (let i = 0; i < 3; i++) { const p = c.pick('lobe', .3); if (p) wp.push([p.x, p.z]); } LIFE.wisps(L, wp, '#8dffb0');
       for (let i = 0; i < 7; i++) { const p = c.pick('any', .2, { onPath: true, tight: 0 }); if (p) cloudBank(L, p.x, .3, p.z, .55, '#a894d0', 3, false, .3); } },
     under(c) { hangRoots(c, 12, '#2a2030', 3); stalactites(c, 5, ['#7fff9a', '#b48cff'], true); },
@@ -890,12 +927,11 @@ const THEMES = {
       if (F.fount) { LIFE.fountain(L, b, F.fount.x, F.fount.z, .9, '#e8e8f0'); c.reserve(F.fount.x, F.fount.z, 1.7); c.ao(F.fount.x, F.fount.z, 1.9, .2); }
       if (F.ferris) { LIFE.ferris(L, F.ferris.x, 0, F.ferris.z, F.a + Math.PI / 2); c.reserve(F.ferris.x, F.ferris.z, 2); c.ao(F.ferris.x, F.ferris.z, 1.4, .25); }
       c.many(3, 'lobe', .8, (b, x, z, s) => { PROPS.planter(b, x, z); srand(x * 9 + z); TREES.oak(b, x, z, s * .62, { leaf: '#5fbf5a', h: 1.9 }); }, { s: [.9, 1.1], aoA: .3 });
-      c.many(2, 'lobe', .8, (b, x, z, s, p) => PROPS.bench(b, x, z, p.a + Math.PI / 2), { aoA: .2 });
-      c.many(3, 'ring', .35, (b, x, z) => PROPS.lampPost(b, x, z, { iron: '#4a5266', light: '#fff4d0', h: 2.6 }), { ao: false });
+      c.many(3, 'lobe', .8, (b, x, z, s, p) => { if (!stamp(b, 'bench', x, 0, z, faceTo(x, z, zn.x, zn.z), 1)) PROPS.bench(b, x, z, p.a + Math.PI / 2); }, { aoA: .2 });
+      c.many(3, 'ring', .35, (b, x, z) => { if (!stamp(b, 'lamp_city', x, 0, z, faceTo(x, z, zn.x, zn.z) - Math.PI / 2, 1)) PROPS.lampPost(b, x, z, { iron: '#4a5266', light: '#fff4d0', h: 2.6 }); c.light(x, z, 1.8, 'rgba(255,240,200,1)', .25); }, { ao: false });
       c.many(2, 'lobe', .5, (b, x, z, s) => { box(b.solid, x, .3, z, 1, .6, .4, C('#e86a5a')); PLANTS.flowers(b, x, z, .35, 7, ['#ffd23f', '#ff7eb6', '#ffffff'], { h: .4, s: .8 }); }, { aoA: .2 });
-      c.many(1, 'lobe', .8, (b, x, z, s, p) => { box(b.solid, x, .5, z, 1.1, .8, .7, C('#ffffff'), -p.a); [-1, 1].forEach(t => cyl(b.solid, x + t * .35, .12, z, .12, .24, C('#3a3f4a'), 8, undefined, Math.PI / 2));
-        cyl(b.solid, x, 1.3, z, .03, 1, C('#8d97a8'), 5); b.solid.lathe(x, 1.75, z, [[0, .35], [.95, 0], [0, 0]], 12, (lp) => Math.floor((Math.atan2(lp.z, lp.x) + 3.2) / .52) % 2 ? C('#ff7eb6') : C('#ffffff')); }, { aoA: .3 });
-      c.many(2, 'ring', .3, (b, x, z) => { cyl(b.solid, x, .3, z, .13, .6, C('#e8342e'), 10); sph(b.solid, x, .62, z, .13, C('#e8342e')); }, { ao: false }); },
+      c.many(1, 'lobe', 1, (b, x, z, s, p) => { if (!stamp(b, 'kiosk', x, 0, z, faceTo(x, z, zn.x, zn.z), 1)) box(b.solid, x, .5, z, 1.1, .8, .7, C('#ffffff')); }, { aoA: .3 });
+      c.many(2, 'ring', .3, (b, x, z) => { if (!stamp(b, 'hydrant', x, 0, z, rr(0, 6.28), 1.1)) { cyl(b.solid, x, .3, z, .13, .6, C('#e8342e'), 10); } }, { aoA: .15 }); },
     under(c) { const { zn, S, b } = c; for (let i = 0; i < 22; i++) { const a = rr(0, 6.28), Rr = S.rad(a) * .95, y = -rr(1.5, 9); b.glow.geo(BOX(), mtx(zn.x + Math.cos(a) * Rr, y, zn.z + Math.sin(a) * Rr, 0, -a, 0, .05, .35, .5), C(pk(['#fff3b0', '#ffe08a', '#bfe0ff']))); } },
     global(L, len) { LIFE.birds(L, 4, '#6a6e7a', 8); },
     islet: [{ t: 'oak', s: [.5, .6], o: { leaf: '#5fbf5a' } }]
@@ -908,10 +944,11 @@ const THEMES = {
     plaza: PAINT.plazaRound('#7a809c', '#9aa0ba', '#7fd3ff'),
     grass: null, hills: .9, lip: .35, rock: ['#6d6886', '#8a86a2', '#55506e', '#7a7694'], rimCol: '#9a96ae', depth: 7,
     zone(c) { const { zn, b, L } = c;
-      c.many(zn.k % 2 ? 1 : 2, 'lobe', 1.3, (b, x, z, s) => PROPS.dome(b, x, z, s * 1.2, { win: pk(['#9fe6ff', '#ffe08a']) }), { s: [.9, 1.2], aoA: .3 });
+      c.many(zn.k % 2 ? 1 : 2, 'lobe', 1.5, (b, x, z, s) => { if (!stamp(b, 'habitat', x, 0, z, faceTo(x, z, zn.x, zn.z), s * .85)) PROPS.dome(b, x, z, s * 1.2, {}); }, { s: [.9, 1.15], aoA: .3 });
+      if (zn.k % 2 === 1) { const p = c.pick('lobe', .5); if (p) LIFE.ufo(L, p.x, 3.4, p.z); }
       if (zn.k % 3 === 0) c.many(1, 'lobe', 1, (b, x, z) => LIFE.dishSpin(L, x, 0, z), { aoA: .2 });
       if (zn.k % 3 === 1) { const p = c.pick('lobe', 1.6); if (p) { LIFE.rover(L, p.x, p.z, p.a + Math.PI / 2, 2); c.reserve(p.x, p.z, 1.4); } }
-      const mr = ext('makeRocket'); if (mr && zn.k % 3 === 2) c.many(1, 'lobe', .9, (b, x, z) => { const g = new THREE.Group(); g.position.set(x, 0, z); c.grp.add(g); mr(g, 1.3); cyl(b.solid, x, .1, z, 1.1, .2, C('#8d97a8'), 16); }, { aoA: .3 });
+      if (zn.k % 3 === 2) c.many(1, 'lobe', 1, (b, x, z) => { cyl(b.solid, x, .1, z, 1.1, .2, C('#8d97a8'), 16); if (!stamp(b, 'rocket', x, .2, z, rr(0, 6.28), 1.1)) { const mr = ext('makeRocket'); if (mr) { const g = new THREE.Group(); g.position.set(x, 0, z); c.grp.add(g); mr(g, 1.3); } } }, { aoA: .3 });
       c.many(3, 'lobe', .5, (b, x, z, s) => { PROPS.crystal(b, x, z, s * .7, pk(['#7fd3ff', '#c9a0ff', '#7fffd8']), true); c.light(x, z, 1.3, 'rgba(120,200,255,1)', .5); }, { s: [.8, 1.3], ao: false });
       c.many(5, 'lobe', .5, (b, x, z, s) => PLANTS.rock(b, x, z, s * .5, { col: '#8a86a2', d: 0 }), { s: [.7, 1.4] });
       c.many(2, 'ring', .35, (b, x, z) => { cyl(b.solid, x, .4, z, .06, .8, C('#9298b4'), 6); b.glow.geo(ICO(), mtx(x, .86, z, 0, 0, 0, .12), C('#7fd3ff')); c.light(x, z, 1.4, 'rgba(120,210,255,1)', .5); }, { ao: false }); },
@@ -921,12 +958,12 @@ const THEMES = {
   },
   japan: {
     env: { top: '#ff9fbf', mid: '#ffe2e2', bot: '#fff4ee', sun: [.5, .62, -.6], sunC: '#fff4e0', wisp: .55, wispC: '#ffffff', sea: ['#ffffff', '#ffd0dc'], seaY: -22, fog: ['#ffe4e8', 45, 130], hemi: ['#ffffff', '#b8cf98', .72], light: ['#fff0dc', 1], cloud: '#ffffff' },
-    ground: ['#7fb85e', '#8cc46a', '#70a854', '#98cc76', '#6f9f52'], path: ['#dcd8cc', '#cfcabd', '#b0aa9c'], pathW: 2.3, detail: .3,
+    ground: ['#7fb85e', '#8cc46a', '#70a854', '#98cc76', '#6f9f52'], lawn: { n: 24000, cols: ['#5f9a44', '#a6d884', '#6aa84c', '#4f8a3a', '#b8e090'], flowers: ['#ffc0d8', '#ffffff', '#ff9ec6'] }, texRes: 1024, rise: .9, path: ['#dcd8cc', '#cfcabd', '#b0aa9c'], pathW: 2.3, detail: .3,
     pathDeco: (x, X, Z, k, P, pw) => { PAINT.rake('rgba(150,144,130,.5)')(x, X, Z, k, P, pw); PAINT.along(P, 1, (px, pz, a) => { const sx = X(px), sz = Z(pz); x.fillStyle = 'rgba(0,0,0,.18)'; x.beginPath(); x.ellipse(sx + 2, sz + 3, .42 * k, .3 * k, a + rr(-.3, .3), 0, 7); x.fill(); x.fillStyle = pk(['#9a958c', '#8a857c', '#aaa59a']); x.beginPath(); x.ellipse(sx, sz, .42 * k, .3 * k, a + rr(-.3, .3), 0, 7); x.fill(); }); },
     plaza: PAINT.plazaRound('#cfcabd', '#dcd8cc', '#9a958c'),
     paint: (x) => { SPECK(x, 120, ['#ffc0d8', '#ffffff', '#ff9ec6'], 3); },
-    grass: { dens: 34, cols: ['#7cbc58', '#8ccc66', '#6aa84c', '#9ad474'], h: [.18, .34], patch: .25 },
-    hills: 1, lip: .42, rock: ['#8a8478', '#a29a8c', '#6e685e', '#b8ae9e'], rimCol: '#5f8f46', depth: 8,
+    grass: null,
+    hills: 2.2, lip: .42, rock: ['#8a8478', '#a29a8c', '#6e685e', '#b8ae9e'], rimCol: '#5f8f46', depth: 8,
     plan(c) { const { zn, S } = c; if (zn.k % 2 === 1) { const a = lobeA(S, zn), p = at(zn, a, zn.r + .9); c.flat(p.x, p.z, 2.6); c.feat = { koi: p, a, fall: zn.k % 4 === 1 }; } },
     zone(c) { const { zn, b, L, S } = c, F = c.feat || {};
       if (F.koi) { pond(c, F.koi.x, F.koi.z, 1.9, { deep: '#2a7f8f', shallow: '#7fd0c8' }); LIFE.koi(L, F.koi.x, F.koi.z, 1.7, 4, .045); PROPS.arcBridge(b, F.koi.x, F.koi.z, F.a + Math.PI / 2, 4.2);
@@ -935,11 +972,12 @@ const THEMES = {
         if (F.fall) { const R2 = S.rad(F.a); stream(c, F.koi.x + Math.cos(F.a) * 1.5, F.koi.z + Math.sin(F.a) * 1.5, zn.x + Math.cos(F.a) * (R2 + .1), zn.z + Math.sin(F.a) * (R2 + .1), .7, { deep: '#2a7f8f', shallow: '#7fd0c8' }); waterfall(c, F.a, { w: .9 }); } }
       c.trees(5, [{ t: 'sakura', s: [.85, 1.05], w: 3 }, { t: 'maple', s: [.75, .95], w: 2 }, { t: 'niwaki', s: [.8, 1], w: 2 }], 'lobe');
       if (zn.k % 3 === 0) c.many(1, 'lobe', 1.1, (b, x, z, s) => TREES.bamboo(b, x, z, s), { s: [.8, 1], aoA: .3 });
-      c.many(3, 'ring', .4, (b, x, z) => { PROPS.stoneLantern(b, x, z, 1); c.light(x, z, 1.3, 'rgba(255,220,150,1)', .35); }, { aoA: .25 });
+      c.many(3, 'ring', .4, (b, x, z) => { if (!stamp(b, 'lantern', x, 0, z, rr(0, 6.28), 1.5)) PROPS.stoneLantern(b, x, z, 1); c.light(x, z, 1.3, 'rgba(255,220,150,1)', .35); }, { aoA: .25 });
+      c.many(zn.k % 2 ? 1 : 2, 'lobe', .7, (b, x, z, s) => { const ry = faceTo(x, z, zn.x, zn.z); if (stamp(b, 'stele', x, 0, z, ry, s)) { const pl = new THREE.Mesh(geoC('kplane', () => new THREE.PlaneGeometry(.34, .82)), kanjiMat()); pl.position.set(x + Math.sin(ry) * .155 * s, c.y(x, z) + .98 * s, z + Math.cos(ry) * .155 * s); pl.rotation.y = ry; pl.scale.setScalar(s); c.grp.add(pl); } }, { s: [.9, 1.15], aoA: .25 });
       c.many(3, 'lobe', .6, (b, x, z, s) => PLANTS.rock(b, x, z, s * .5, { moss: '#5f8f46' }), { s: [.8, 1.4] });
       c.many(2, 'lobe', .5, (b, x, z, s) => PLANTS.bush(b, x, z, s * .8, { leaf: '#3f7f3a', flowers: ['#ff9ec6', '#ffffff', '#ff7eb6'] }), { s: [.8, 1.1] });
       if (zn.k % 3 === 2) { const p = c.pick('lobe', .5); if (p) { LIFE.koinobori(L, p.x, p.z); c.reserve(p.x, p.z, .5); } }
-      if (zn.k % 4 === 3) c.many(1, 'lobe', 1.4, (b, x, z, s, p) => PROPS.torii(b, x, z, p.a + Math.PI / 2, .9), { ao: false }); },
+      if (zn.k % 4 === 3) c.many(1, 'lobe', 1.4, (b, x, z, s, p) => { if (!stamp(b, 'torii', x, 0, z, -(p.a + Math.PI / 2), .85)) PROPS.torii(b, x, z, p.a + Math.PI / 2, .9); }, { ao: false }); },
     under(c) { hangRoots(c, 12, '#5a4636', 2.4); },
     global(L, len) { LIFE.butterflies(L, 5, [['#ffffff', '#ff9ec6'], ['#ffd23f', '#2a2a3a'], ['#7cc8ff', '#ffffff']]); LIFE.birds(L, 3, '#ffffff', 9); },
     islet: [{ t: 'sakura', s: [.55, .7] }, { t: 'niwaki', s: [.55, .7] }, { t: 'maple', s: [.5, .65] }]
@@ -949,7 +987,8 @@ const THEMES = {
 /* ---------- petites îles flottantes du décor ---------- */
 function islets(L, T, NG, len) {
   const b = new Batch(), list = T.islet || [];
-  for (let n = 0; n < 4 + NG; n++) { const side = n % 2 ? 1 : -1, x = side * rr(14, 26), z = rr(8, -len - 12), y = rr(-3, .3), r = rr(1.6, 2.8);
+  if (!list.length) return;
+  for (let n = 0; n < 4 + NG; n++) { const side = n % 2 ? 1 : -1, x = side * rr(14, 26), z = rr(8, -len - 12), y = rr(-3, .3) + (T.rise || 0) * cl(-z / 19, 0, NG), r = rr(1.6, 2.8);
     const gc = C(T.ground[0]), rk = T.rock.map(C);
     b.solid.geo(geoC('isTop', () => new THREE.CylinderGeometry(1, .96, .4, 28)), mtx(x, y - .2, z, 0, 0, 0, r, 1, r), (lp) => gc.clone().multiplyScalar(.9 + .2 * vnoise(lp.x * 4, lp.z * 4)));
     b.solid.geo(geoC('isUnd', () => { const g = new THREE.ConeGeometry(1, 1, 18, 4); g.rotateX(Math.PI); const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const f = 1 + (vnoise(p.getX(i) * 3 + p.getY(i) * 2, p.getZ(i) * 3) - .5) * .5; p.setX(i, p.getX(i) * f); p.setZ(i, p.getZ(i) * f); } g.computeVertexNormals(); return g; }),
@@ -965,18 +1004,20 @@ function build(L, P, NG, Dz) {
   L.zones.forEach(zn => {
     srand(seed0 + zn.k * 7919);
     zn.S = zoneShape(zn, NG, T);
-    const grp = new THREE.Group(); L.group.add(grp);
+    const grp = new THREE.Group(); grp.position.y = zn.y0 || 0; L.group.add(grp);
     const c = zoneCtx(L, zn, NG, T, grp);
     if (T.plan) T.plan(c);
     const TR = buildTerrain(L, zn, zn.S, T, grp); c.TR = TR; c.b = new Batch();
-    T.zone(c); if (T.under) T.under(c);
+    const LG = L.group; L.group = grp; L.wY = zn.y0 || 0;
+    try { T.zone(c); if (T.under) T.under(c); } finally { L.group = LG; L.wY = 0; }
     TR.top.material = groundMat(paintGround(zn, TR, T, c.marks), T);
     buildGrass(zn, T, (x, z) => c.grassOK(x, z), grp);
     c.b.meshes(grp);
   });
   srand(seed0 + 3);
   islets(L, T, NG, len);
-  if (T.env.cloud) for (let n = 0; n < 10 + NG * 2; n++) { const side = n % 2 ? 1 : -1; cloudBank(L, side * rr(13, 34), rr(-9, -2.5), rr(16, -len - 24), rr(1.3, 2.6), T.env.cloud, 6, key === 'halloween' || key === 'forest'); }
+  const riseAt = z => (T.rise || 0) * cl(-z / (Dz || 19), 0, NG);
+  if (T.env.cloud) for (let n = 0; n < 10 + NG * 2; n++) { const side = n % 2 ? 1 : -1, z = rr(16, -len - 24); cloudBank(L, side * rr(13, 34), rr(-9, -2.5) + riseAt(z), z, rr(1.3, 2.6), T.env.cloud, 6, key === 'halloween' || key === 'forest'); }
   if (T.global) T.global(L, len);
   cloudFlush(L);
 }
@@ -994,7 +1035,7 @@ function env(P, scene, hemi, sun) {
   U.uWind.value = P.music === 'space' ? 0 : P.music === 'clouds' ? .6 : 1;
 }
 function viewH(h, camera) { CLOUDU.uScale.value = h / (2 * Math.tan((camera ? camera.fov : 45) * Math.PI / 360)); }
-function update(dt, T, camera, px, pz) { U.uTime.value = T; U.uPlayer.value.set(px, 0, pz); if (SKY) SKY.position.copy(camera.position); if (SEA && CUR) SEA.position.set(px, CUR.seaY || -24, pz); }
+function update(dt, T, camera, px, pz, py) { U.uTime.value = T; U.uPlayer.value.set(px, py || 0, pz); if (SKY) SKY.position.copy(camera.position); if (SEA && CUR) SEA.position.set(px, CUR.seaY || -24, pz); }
 function clear(root) { root.traverse(o => { if ((o.isMesh || o.isPoints) && o.geometry && (o.userData.worldGeo || o.geometry.userData.own)) o.geometry.dispose(); }); }
 /* qualité adaptative : baisse la résolution si l'appareil peine */
 const PERF = { acc: 0, n: 0, t: 0, max: 2 };
@@ -1002,5 +1043,6 @@ function perf(dt, renderer) { PERF.acc += dt; PERF.n++; PERF.t += dt; if (PERF.t
   const pr = renderer.getPixelRatio(); if (avg > 1 / 38 && pr > 1) { renderer.setPixelRatio(Math.max(1, pr - .25)); return true; }
   if (avg > 1 / 30 && pr <= 1) { QUAL.grass = Math.max(.4, QUAL.grass - .2); return false; }
   if (avg < 1 / 58 && pr < Math.min(PERF.max, devicePixelRatio || 1)) { renderer.setPixelRatio(Math.min(PERF.max, pr + .25)); return true; } return false; }
-return { build, env, update, viewH, clear, perf, QUAL, PERF, THEMES, TREES, PLANTS, PROPS, Batch, U, srand, sunOffset: () => SUNOFF, M };
+const rise = P => ((THEMES[P.music] || {}).rise || 0);
+return { rise, stamp, clone, asset, build, env, update, viewH, clear, perf, QUAL, PERF, THEMES, TREES, PLANTS, PROPS, Batch, U, srand, sunOffset: () => SUNOFF, M };
 })();

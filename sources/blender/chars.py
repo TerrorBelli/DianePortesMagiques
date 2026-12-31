@@ -107,4 +107,49 @@ if WHICH == 'fairy':
         attach(blob('flower%d' % i, [ell(tuple(fc + Vector((math.cos(a) * .06, math.sin(a) * .06, 0))), (.05, .05, .025))], PETAL, voxel=.01, smooth=2, decimate=1), headN)
     attach(simple('flowerC', [ell(tuple(fc + Vector((0, 0, .02))), (.035, .035, .02))], STAR), headN)
     export('/home/claude/models/fairy.glb')
+
+if WHICH == 'fairy_kimono':
+    KIM = mat('kimono', '#e8456a', .6); KIM2 = mat('kimono2', '#ffd1dc', .6); OBI = mat('obi', '#ffd76a', .45, .2); COL = mat('collar', '#ffffff', .6)
+    HAIR = mat('hairK', '#1d1a24', .45); HAIR2 = mat('hairK2', '#2c2834', .45); WING = mat('wing', '#bdf6ff', .2, emit='#9ff0ff', emit_s=.5)
+    GETA = mat('geta', '#8a5a35', .6); PIN = mat('pin', '#ffd76a', .3, .5); FLW = mat('kflower', '#ff9ec6', .45); FLC = mat('kflowerC', '#ffd84d', .3)
+    WING.node_tree.nodes['Principled BSDF'].inputs['Alpha'].default_value = .72
+    try: WING.surface_render_method = 'BLENDED'
+    except Exception: WING.blend_method = 'BLEND'
+    root = node('fairy_kimono', (0, 0, 0)); bodyN = node('body', (0, 0, 0), root)
+    attach(lathe('robe', [(.03, .16), (.25, .16), (.25, .2), (.215, .55), (.19, .95), (.17, 1.12), (.19, 1.3), (.2, 1.36), (.12, 1.42), (.06, 1.45)], KIM, segs=40, rmod=lambda a, t: 1 + .08 * (1 - t) * max(0, -math.cos(a))), bodyN)
+    attach(lathe('hemBand', [(.255, .16), (.262, .16), (.262, .26), (.255, .26)], KIM2, segs=40), bodyN)
+    attach(lathe('obiBand', [(.205, 1.0), (.215, 1.02), (.215, 1.2), (.2, 1.22)], OBI, segs=36), bodyN)
+    attach(lathe('obiJime', [(.219, 1.09), (.224, 1.09), (.224, 1.12), (.219, 1.12)], KIM2, segs=36), bodyN)
+    attach(blob('bow', [ell((.14, 1.13, -.24), (.13, .1, .05)), ell((-.14, 1.13, -.24), (.13, .1, .05)), ell((0, 1.12, -.23), (.07, .08, .06)), ell((0, .98, -.24), (.09, .14, .04))], OBI, voxel=.014, smooth=4, decimate=1), bodyN)
+    for s in (1, -1):
+        attach(blob('collar%d' % s, chain([(s * .07, 1.44, .06), (s * .02, 1.32, .15), (-s * .05, 1.2, .17)], [.025, .025, .022], 6), COL, voxel=.01, smooth=3, decimate=1), bodyN)
+        attach(blob('collarK%d' % s, chain([(s * .1, 1.43, .04), (s * .05, 1.3, .17), (-s * .03, 1.2, .19)], [.02, .02, .018], 6), KIM2, voxel=.01, smooth=3, decimate=1), bodyN)
+        attach(rbox('geta%d' % s, (s * .08, .06, .06), (.1, .05, .2), .015, GETA), bodyN)
+        attach(blob('sock%d' % s, [ell((s * .08, .12, .06), (.055, .05, .09))], COL, voxel=.012, smooth=3, decimate=1), bodyN)
+    for s, nm in ((1, 'armR'), (-1, 'armL')):
+        an = node(nm, (s * .2, 1.36, 0), bodyN)
+        attach(blob(nm + 'Sleeve', chain([(s * .2, 1.36, 0), (s * .3, 1.16, .07)], [.085, .1], 6) + [ell((s * .32, 1.0, .05), (.1, .22, .055))], KIM, voxel=.016, smooth=5, decimate=1), an)
+        attach(simple(nm + 'Lining', [ell((s * .33, .82, .06), (.09, .04, .05))], KIM2), an)
+        attach(blob(nm + 'Hand', [ell((s * .3, 1.08, .17), (.055, .06, .05))], SKIN, voxel=.012, smooth=4, decimate=1), an)
+    attach(blob('neckK', chain([(0, 1.38, 0), (0, 1.5, 0)], [.06, .055], 4), SKIN, voxel=.014, smooth=4, decimate=1), bodyN)
+    for s, nm in ((1, 'wingR'), (-1, 'wingL')):
+        wn = node(nm, (s * .06, 1.26, -.16), bodyN)
+        attach(lock('wingUp%d' % s, [(s * .06, 1.26, -.2), (s * .3, 1.5, -.28), (s * .58, 1.66, -.32), (s * .72, 1.58, -.32)], .26, WING, side=(0, 1, 0), flat=.08), wn)
+        attach(lock('wingLo%d' % s, [(s * .06, 1.2, -.2), (s * .26, 1.06, -.26), (s * .44, .92, -.28), (s * .52, .84, -.28)], .17, WING, side=(0, 1, 0), flat=.08), wn)
+    H = (0, 1.88, 0); R = .38
+    headN = node('head', (0, 1.5, 0), bodyN)
+    girl_head(headN, H, R, SKIN); hair_cap(headN, H, R, HAIR)
+    face(headN, H, R, eye_yaw=.34, eye_pitch=-.1, ew=.082, eh=.105, mouth_pitch=-.42, eye_col='#3a2463')
+    attach(blob('bun', [ell((0, 2.38, -.12), (.3, .2, .22)), ell((0, 2.3, -.32), (.2, .16, .14)), ell((.24, 2.28, -.05), (.11, .14, .14)), ell((-.24, 2.28, -.05), (.11, .14, .14))], HAIR, voxel=.016, smooth=5, decimate=1), headN)
+    for s in (1, -1): hair_lock_around('hairSide', headN, H, R, s * 1.2, .15, .32, .12, HAIR2, flare=.02, curl=.06, k=int(s > 0))
+    bangs(headN, H, R, [HAIR, HAIR2], n=5, low=.55, w=.14)
+    for s in (1, -1):
+        attach(simple('kanzashi%d' % s, chain([(s * .15, 2.42, .02), (s * .32, 2.5, .12)], [.012, .012], 3), PIN), headN)
+        fc = Vector((s * .3, 2.42, .08))
+        for i in range(5):
+            a = i / 5 * 2 * math.pi
+            attach(blob('kflower%d_%d' % (s, i), [ell(tuple(fc + Vector((math.cos(a) * .045, math.sin(a) * .045, 0))), (.04, .04, .02))], FLW, voxel=.01, smooth=2, decimate=1), headN)
+        attach(simple('kflowerC%d' % s, [ell(tuple(fc + Vector((0, 0, .015))), (.025, .025, .015))], FLC), headN)
+        attach(simple('dangle%d' % s, chain([(s * .32, 2.36, .1), (s * .33, 2.18, .1)], [.008, .008], 3) + [ell((s * .33, 2.16, .1), (.02, .03, .02))], PIN), headN)
+    export('/home/claude/models/fairy_kimono.glb')
 print('OK', WHICH, sum(len(o.data.polygons) for o in bpy.data.objects if o.type == 'MESH'))

@@ -23,7 +23,8 @@ Jeu de calcul en 3D (multiplications, additions, soustractions) jouable sur tabl
 - `js/GLTFLoader.js` : chargeur des modèles 3D (Three.js r128)
 - `js/world.js` : moteur de décor des îles (relief, pelouse et arbres animés par le vent, eau, ciel, nuages, objets et animations propres à chaque île). Il baisse tout seul la résolution si l'appareil a du mal.
 - `models/` : les 8 personnages en 3D, plus une fée allégée (`fairy_npc`) pour les fées du décor (fichiers `.glb`), et les mêmes encodés en `.js` pour que le jeu marche aussi en ouvrant `index.html` par double-clic
-- `sources/blender/` : scripts Python (Blender 5.3) qui génèrent les personnages : `python3 unicorn.py`, `python3 chars.py mermaid|princess|fairy`, `python3 animals.py rabbit|cat|dragon|astro`
+- `models/props/` : les éléments de décor modélisés (sphinx, squelettes, tombes, maison hantée, lampadaires, borne à incendie, grande roue, kiosque, bancs, tour, rover, fusées, soucoupe, astéroïdes, torii, lanternes, stèles, pagode)
+- `sources/blender/` : scripts Python (Blender 5.3) qui génèrent les personnages (`unicorn.py`, `chars.py`, `animals.py`) et les décors (`p_halloween.py`, `p_desert.py`, `p_city.py`, `p_space.py`, `p_japan.py`, avec `hs.py` comme boîte à outils)
 
 Les personnages se chargent au démarrage ; si un modèle ne peut pas être chargé, le jeu utilise l'ancien personnage dessiné par le code. Les mèches dont le nom commence par `hair` (crinières, cheveux, oreilles du lapin, queues, nageoires) bougent avec les déplacements.
 

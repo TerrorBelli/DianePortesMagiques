@@ -1,7 +1,7 @@
 // Service worker de « Diane et les Portes Magiques »
 // - la page est toujours rechargée depuis le réseau quand il y en a un (les mises à jour arrivent tout de suite)
 // - sinon, le jeu démarre depuis le cache (jouable hors connexion)
-const VERSION = 'pm-v5';
+const VERSION = 'pm-v6';
 const CORE = [
   './',
   './index.html',
@@ -13,6 +13,34 @@ const CORE = [
   './js/GLTFLoader.js',
   './js/world.js',
   './models/fairy_npc.glb',
+  './models/fairy_kimono_npc.glb',
+  './models/props/asteroid0.glb',
+  './models/props/asteroid1.glb',
+  './models/props/asteroid2.glb',
+  './models/props/bench.glb',
+  './models/props/ferris.glb',
+  './models/props/ferris_cab.glb',
+  './models/props/grave_broken.glb',
+  './models/props/grave_cross.glb',
+  './models/props/grave_obelisk.glb',
+  './models/props/grave_round.glb',
+  './models/props/habitat.glb',
+  './models/props/haunted.glb',
+  './models/props/hydrant.glb',
+  './models/props/kiosk.glb',
+  './models/props/lamp_city.glb',
+  './models/props/lamp_gothic.glb',
+  './models/props/lantern.glb',
+  './models/props/pagoda.glb',
+  './models/props/rocket.glb',
+  './models/props/rocket_big.glb',
+  './models/props/rover.glb',
+  './models/props/skeleton.glb',
+  './models/props/sphinx.glb',
+  './models/props/stele.glb',
+  './models/props/torii.glb',
+  './models/props/tower.glb',
+  './models/props/ufo.glb',
   './models/unicorn.glb',
   './models/mermaid.glb',
   './models/princess.glb',
