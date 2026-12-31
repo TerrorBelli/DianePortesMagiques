@@ -497,7 +497,7 @@ function paintGround(zn, TR, T, marks) {
       stroke(pw * 1.25, T.path[2] || T.path[1], .35); stroke(pw, T.path[0], 1); x.globalAlpha = 1;
       if (T.pathDeco) T.pathDeco(x, X, Z, k, P, pw); }
     /* place sous les dalles */
-    if (T.plaza && marks.slots) { const s = marks.slots, c0 = s[1]; T.plaza(x, X, Z, k, s, c0); }
+    if (T.plaza && marks.slots && !marks.final) { const s = marks.slots, c0 = s[1]; T.plaza(x, X, Z, k, s, c0); }
     /* ombres de contact (occlusion) et flaques de lumière */
     marks.ao.forEach(([px, pz, r, a]) => { a *= (T.aoK || 1); const g = x.createRadialGradient(X(px), Z(pz), 0, X(px), Z(pz), r * k); g.addColorStop(0, `rgba(0,0,0,${a})`); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(X(px) - r * k, Z(pz) - r * k, 2 * r * k, 2 * r * k); });
     marks.lights.forEach(([px, pz, r, c, a]) => { const g = x.createRadialGradient(X(px), Z(pz), 0, X(px), Z(pz), r * k); g.addColorStop(0, c); g.addColorStop(1, 'rgba(0,0,0,0)'); x.globalAlpha = a || .7; x.globalCompositeOperation = 'lighter'; x.fillStyle = g; x.fillRect(X(px) - r * k, Z(pz) - r * k, 2 * r * k, 2 * r * k); x.globalCompositeOperation = 'source-over'; x.globalAlpha = 1; });
@@ -723,10 +723,11 @@ function makePath(zn, NG) {
   const end = zn.k === NG ? { x: zn.x + d.x * 1.5, z: zn.z + d.z * 1.5 } : { x: zn.x + d.x * (zn.r + .4), z: zn.z + d.z * (zn.r + .4) };
   const P = [start]; const mid = (a, b, w) => { const m = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 }, px = -(b.z - a.z), pz = b.x - a.x, l = Math.hypot(px, pz) || 1; return { x: m.x + px / l * w, z: m.z + pz / l * w }; };
   const cc = { x: c.x + d.x * .7, z: c.z + d.z * .7 };
-  P.push(mid(start, cc, rr(-.8, .8))); P.push(cc); if (zn.k < NG) P.push(mid(cc, end, rr(-.6, .6))); P.push(end); return P;
+  if (zn.k === NG) { P.push(mid(start, end, rr(-.5, .5))); P.push(end); return P; }
+  P.push(mid(start, cc, rr(-.8, .8))); P.push(cc); P.push(mid(cc, end, rr(-.6, .6))); P.push(end); return P;
 }
 function zoneCtx(L, zn, NG, T, grp) {
-  const S = zn.S, path = makePath(zn, NG), items = [], marks = { ao: [], lights: [], path, slots: zn.slots };
+  const S = zn.S, path = makePath(zn, NG), items = [], marks = { ao: [], lights: [], path, slots: zn.slots, final: zn.k === NG };
   const busy = (zn.busy || []).slice(); zn.flats = [];
   const pathClear = (T.pathW || 2.2) / 2 + .25;
   const free = (x, z, r, o = {}) => { if (!zn.inside(x, z, r * .6 + .3)) return false; if (!o.onPath && distPath(path, x, z) < pathClear + r * .6) return false;
@@ -852,10 +853,10 @@ const THEMES = {
     plan(c) { if (c.zn.k % 3 === 1) { const a = lobeA(c.S, c.zn); c.feat = { fount: at(c.zn, a, c.zn.r + .7) }; } },
     zone(c) { const { zn, b, S, L } = c, F = c.feat || {};
       if (F.fount) { LIFE.fountain(L, b, F.fount.x, F.fount.z, .85); c.reserve(F.fount.x, F.fount.z, 1.6); c.ao(F.fount.x, F.fount.z, 1.8, .2); }
-      c.many(2, 'lobe', .6, (b, x, z, s, p) => { const a = p.a + Math.PI / 2; [-1, 1].forEach(t => PROPS.column(b, x + Math.cos(a) * t * .9, z + Math.sin(a) * t * .9, rr(2.2, 2.8))); }, { aoA: .15 });
+      c.many(2, 'lobe', .7, (b, x, z, s, p) => { const a = p.a + Math.PI / 2; [-1, 1].forEach(t => { const cx = x + Math.cos(a) * t * .95, cz = z + Math.sin(a) * t * .95; if (!stamp(b, 'column_cloud', cx, 0, cz, rr(0, 6.28), rr(.85, 1))) PROPS.column(b, cx, cz, 2.4); }); }, { aoA: .15 });
       c.trees(3, [{ t: 'candy', s: [.75, .95] }], 'lobe', { aoA: .18 });
       c.many(3, 'lobe', .6, (b, x, z, s) => PLANTS.bush(b, x, z, s, { leaf: '#7fcf8a', flowers: ['#ff7eb6', '#ffd1e6', '#ffffff'] }), { s: [.8, 1.1], aoA: .15 });
-      c.many(2, 'ring', .4, (b, x, z) => { PROPS.lampPost(b, x, z, { iron: '#e8c46a', light: '#fff1c0', h: 2.1 }); }, { ao: false });
+      c.many(3, 'ring', .4, (b, x, z) => { if (!stamp(b, 'lamp_gold', x, 0, z, rr(0, 6.28), 1)) PROPS.lampPost(b, x, z, { iron: '#e8c46a', light: '#fff1c0', h: 2.1 }); c.light(x, z, 1.6, 'rgba(255,220,140,1)', .3); }, { ao: false });
       for (let i = 0; i < 40; i++) { const a = i / 40 * 6.28 + rr(-.08, .08), Rr = S.rad(a); cloudBank(L, zn.x + Math.cos(a) * (Rr + .1), -.15, zn.z + Math.sin(a) * (Rr + .1), rr(.55, .8), '#ffffff', 3); }
       for (let i = 0; i < 5; i++) cloudBank(L, zn.x + rr(-4, 4), -2.6 - rr(0, 1.5), zn.z + rr(-4, 4), rr(1.4, 2), '#fff6fb', 6); },
     global(L, len) { LIFE.balloons(L, len); LIFE.birds(L, 4, '#ffffff', 7); LIFE.butterflies(L, 4, [['#ffffff', '#ffd76a'], ['#ffd1e6', '#ffffff']]); },
@@ -977,7 +978,7 @@ const THEMES = {
       c.many(3, 'lobe', .6, (b, x, z, s) => PLANTS.rock(b, x, z, s * .5, { moss: '#5f8f46' }), { s: [.8, 1.4] });
       c.many(2, 'lobe', .5, (b, x, z, s) => PLANTS.bush(b, x, z, s * .8, { leaf: '#3f7f3a', flowers: ['#ff9ec6', '#ffffff', '#ff7eb6'] }), { s: [.8, 1.1] });
       if (zn.k % 3 === 2) { const p = c.pick('lobe', .5); if (p) { LIFE.koinobori(L, p.x, p.z); c.reserve(p.x, p.z, .5); } }
-      if (zn.k % 4 === 3) c.many(1, 'lobe', 1.4, (b, x, z, s, p) => { if (!stamp(b, 'torii', x, 0, z, -(p.a + Math.PI / 2), .85)) PROPS.torii(b, x, z, p.a + Math.PI / 2, .9); }, { ao: false }); },
+      if (zn.k % 4 === 3) c.many(1, 'lobe', 1.4, (b, x, z, s, p) => { if (!stamp(b, 'torii', x, 0, z, faceTo(x, z, zn.x, zn.z), .85)) PROPS.torii(b, x, z, p.a + Math.PI / 2, .9); }, { ao: false }); },
     under(c) { hangRoots(c, 12, '#5a4636', 2.4); },
     global(L, len) { LIFE.butterflies(L, 5, [['#ffffff', '#ff9ec6'], ['#ffd23f', '#2a2a3a'], ['#7cc8ff', '#ffffff']]); LIFE.birds(L, 3, '#ffffff', 9); },
     islet: [{ t: 'sakura', s: [.55, .7] }, { t: 'niwaki', s: [.55, .7] }, { t: 'maple', s: [.5, .65] }]

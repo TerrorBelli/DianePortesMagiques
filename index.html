@@ -339,6 +339,7 @@ function unlockAudio(){try{if(!ac)ac=new(window.AudioContext||window.webkitAudio
 function tone(f,d,type,v,delay,f2){if(!settings.sfx||!ac)return;try{const t=ac.currentTime+(delay||0),o=ac.createOscillator(),g=ac.createGain();o.type=type||'sine';o.frequency.setValueAtTime(f,t);if(f2)o.frequency.exponentialRampToValueAtTime(f2,t+d);g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(v||.15,t+.015);g.gain.exponentialRampToValueAtTime(.0001,t+d);o.connect(g);g.connect(ac.destination);o.start(t);o.stop(t+d+.05)}catch(e){}}
 let lastStarSfx=0;
 const sfx={
+  suck(){tone(880,1.05,'sine',.14,0,110);tone(1320,.9,'triangle',.07,.08,180);tone(660,.8,'sine',.06,.25,90)},
   good(){[523,659,784,1047].forEach((f,i)=>tone(f,.3,'triangle',.16,i*.08))},
   bad(){tone(330,.38,'sine',.22,0,110)},
   star(){const n=performance.now();if(n-lastStarSfx<60)return;lastStarSfx=n;tone(1319,.12,'sine',.09);tone(1976,.16,'sine',.07,.05)},
@@ -776,10 +777,10 @@ const MAKERS={unicorn:makeUnicorn,mermaid:makeMermaid,princess:makePrincess,fair
 const GLB=window.GLB={},GLB_IDS=['unicorn','mermaid','princess','fairy','rabbit','cat','dragon','astro'],GLB_FUDGE={unicorn:1,mermaid:1.05,princess:1.05,fairy:1.05,rabbit:1.08,cat:1.05,dragon:1.05,astro:1.05},PH={};
 function meshH(o){o.updateMatrixWorld(true);const b=new THREE.Box3(),t=new THREE.Box3();o.traverse(m=>{if(m.isMesh&&m.geometry){m.geometry.computeBoundingBox();t.copy(m.geometry.boundingBox).applyMatrix4(m.matrixWorld);b.union(t)}});return b}
 function procH(id){if(!PH[id]){const g=MAKERS[id](),b=meshH(g);PH[id]=b.max.y-Math.max(0,b.min.y);disposeOwn(g)}return PH[id]}
-const PROP_IDS=['skeleton','grave_round','grave_cross','grave_obelisk','grave_broken','lamp_gothic','haunted','sphinx','lamp_city','hydrant','bench','kiosk','ferris','ferris_cab','tower','rocket','rocket_big','rover','habitat','ufo','asteroid0','asteroid1','asteroid2','torii','lantern','stele','pagoda'];
+const PROP_IDS=['skeleton','grave_round','grave_cross','grave_obelisk','grave_broken','lamp_gothic','haunted','sphinx','lamp_city','hydrant','bench','kiosk','ferris','ferris_cab','tower','rocket','rocket_big','rover','habitat','ufo','asteroid0','asteroid1','asteroid2','torii','lantern','stele','pagoda','column_cloud','lamp_gold','castle_cloud'];
 function glbReady(id,sc){
   sc.traverse(o=>{if(!o.isMesh)return;const m=o.material;
-    if(m&&!m.userData.fixed){m.color&&m.color.convertLinearToSRGB();m.emissive&&m.emissive.convertLinearToSRGB();m.userData.fixed=true;if(m.transparent){m.depthWrite=false;m.side=THREE.DoubleSide}}
+    if(m&&!m.userData.fixed){if(m.metalness>.35){m.metalness=.35;m.roughness=Math.max(m.roughness,.3)}m.color&&m.color.convertLinearToSRGB();m.emissive&&m.emissive.convertLinearToSRGB();m.userData.fixed=true;if(m.transparent){m.depthWrite=false;m.side=THREE.DoubleSide}}
     o.castShadow=!(m&&m.transparent)&&!/^(eye|shine|lash|mouth|blush|btn|whisk|nost|claw)/.test(o.name);o.receiveShadow=false});
   const b=meshH(sc);GLB[id]={scene:sc,h:b.max.y-Math.max(0,b.min.y)};
   if(player&&player.userData.cid===id&&!player.userData.glb)setPlayerModel(id);if(id==='fairy_npc')swapFairies()}
@@ -1089,7 +1090,7 @@ let HMAT=null;
 function makeGate(P){
   const g=new THREE.Group(),gm=mat('#ffd76a',{emissive:'#ffae00',emissiveIntensity:.3,roughness:.4});
   const TG=P.gate==='torii'&&window.WORLD&&WORLD.clone('torii');
-  if(TG){TG.scale.setScalar(1.48);g.add(TG)}
+  if(TG){TG.scale.setScalar(1.48);TG.rotation.y=Math.PI;g.add(TG)}
   else if(P.gate==='torii'){const red=mat('#e2452c'),blk=mat('#2a2226');
     [-1.95,1.95].forEach(x=>{mk(geo('tpil',()=>new THREE.CylinderGeometry(.22,.27,3.5,14)),red,x,1.75,0,g);mk(geo('tpilb',()=>new THREE.CylinderGeometry(.3,.3,.35,14)),blk,x,.17,0,g)});
     mk(geo('tnuki',()=>new THREE.BoxGeometry(4.7,.24,.24)),red,0,2.85,0,g);mk(geo('tshim',()=>new THREE.BoxGeometry(5,.2,.3)),red,0,3.42,0,g);mk(geo('tkasa',()=>new THREE.BoxGeometry(5.2,.26,.42)),blk,0,3.64,0,g);
@@ -1138,7 +1139,9 @@ function buildPortal(L,i){
   const disc=mk(geo('pdisc',()=>new THREE.CircleGeometry(1.48,48)),dm,0,2.45,0,g,false);
   const lm=L.P.landmark;if(lm&&lm!=='none'&&lm!=='castle'&&lm!=='haunted'){const c=new THREE.Group();c.position.set(0,0,4.6);g.add(c);LANDMARK[lm](c)}
   const HH=lm==='haunted'&&window.WORLD&&WORLD.clone('haunted');
+  const CC=lm==='castle'&&window.WORLD&&WORLD.clone('castle_cloud');
   if(HH){const c=new THREE.Group();c.position.set(0,0,4.8);g.add(c);HH.rotation.y=Math.PI;HH.scale.setScalar(1.05);c.add(HH)}
+  else if(CC){const c=new THREE.Group();c.position.set(0,0,5.2);g.add(c);CC.rotation.y=Math.PI;CC.scale.setScalar(1.1);c.add(CC)}
   else if(lm==='castle'||lm==='haunted'){const dk=lm==='haunted';const c=new THREE.Group();c.position.set(0,0,4.2);g.add(c);const wall=mat(dk?'#4a3d5c':'#ffe1ef'),roof=mat(dk?'#24192f':'#a77bff'),win=mat(dk?'#ffb347':'#7a5ab8',dk?{emissive:'#ff8a1f',emissiveIntensity:.9}:undefined);
     if(dk)[[-.5,2.4],[.5,2.4],[0,3.2],[-2.3,3.4],[2.3,3.4]].forEach(([x,y])=>{const w=mk(geo('hwin',()=>new THREE.BoxGeometry(.32,.45,.1)),win,x,y,Math.abs(x)>2?-.78:-1.55,c,false)});
     mk(geo('keep',()=>new THREE.CylinderGeometry(1.5,1.6,3.6,20)),wall,0,1.8,0,c);mk(geo('keepr',()=>new THREE.ConeGeometry(1.8,2.2,20)),roof,0,4.7,0,c);
@@ -1244,7 +1247,7 @@ function choices(f){const a=f.a,b=f.b,ans=f.ans;let near;
   return shuffle([ans,...out])}
 
 /* ================= déroulement d'une île ================= */
-function placePlayer(){const z0=level.zones[0];PL.x=z0.entry.x;PL.z=z0.entry.z;PL.tx=null;PL.path=null;PL.face=PL.rot=Math.atan2(z0.dOut.x,z0.dOut.z);PL.y=groundY(PL.x,PL.z);player.position.set(PL.x,PL.y,PL.z);player.rotation.y=PL.rot;lumina.position.set(PL.x-1.3,2.4,PL.z+1);snapCam()}
+function placePlayer(){G.suck=null;if(player){player.rotation.z=0;player.scale.setScalar(player.userData.base||1)}const z0=level.zones[0];PL.x=z0.entry.x;PL.z=z0.entry.z;PL.tx=null;PL.path=null;PL.face=PL.rot=Math.atan2(z0.dOut.x,z0.dOut.z);PL.y=groundY(PL.x,PL.z);player.position.set(PL.x,PL.y,PL.z);player.rotation.y=PL.rot;lumina.position.set(PL.x-1.3,2.4,PL.z+1);snapCam()}
 function islandIntro(){const n=nm(),i=G.island,ch=CHARS.find(c=>c.id===charId);
   const lines=i===0?[{who:LUM,t:`Bonjour ${n} ! Je suis Lumina, la fée des lumières.`},{who:LUM,t:`Les portes arc-en-ciel du royaume se sont toutes fermées… Seul${ch.f?'e':''} ${ch.the} courageu${ch.f?'se':'x'} peut les rouvrir !`},{who:LUM,t:`Touche le sol pour te déplacer, ou fais glisser ton doigt. Ramasse les étoiles : elles servent à acheter de nouveaux personnages !`},{who:LUM,t:`Et si tu ouvres ${COMBO} portes de suite sans te tromper, un mini-jeu secret t'attendra à la fin de l'île !`}]
     :[{who:LUM,t:(ISL[i%ISL.length].intro||`Bienvenue sur l'île « ${ISL[i%ISL.length].name} » !`)+` ${NG} nouvelles portes t'attendent, ${n}.`}];
@@ -1283,7 +1286,7 @@ function answer(dl){
 function openGate(k){const gt=level.gates[k],br=level.bridges[k];gt.open=true;gt.t=0;br.open=true;br.t=0;sfx.open();const p=gt.group.position;burst(p.x,2.5,p.z,40,RB.concat(['#ffffff']),4)}
 function finalZone(){G.portalOn=true;const last=G.island===G.nIsl-1;bubble(level.zones[NG].fairy,last?`Bravo ${nm()} ! Entre dans l'arc-en-ciel pour sauver le royaume !`:`Bravo ${nm()} ! Toutes les portes sont ouvertes. Saute dans l'arc-en-ciel !`,4.5);updateHUD()}
 function islandDone(){
-  G.portalOn=false;G.score+=100;if(G.island+1<G.nIsl){const b=G.bonus;G.isl=0;G.bonus=false;const i0=G.island;G.island++;saveGame(0);G.island=i0;G.bonus=b}sfx.win();const p=level.portal;burst(p.x,2.4,p.z,70,CONF,6);toast('+100  ·  Île terminée !');updateHUD();PL.tx=null;PL.path=null;
+  G.portalOn=false;G.suck={t:0,x0:PL.x,z0:PL.z,y0:PL.y||0};sfx.suck();G.score+=100;if(G.island+1<G.nIsl){const b=G.bonus;G.isl=0;G.bonus=false;const i0=G.island;G.island++;saveGame(0);G.island=i0;G.bonus=b}sfx.win();const p=level.portal;burst(p.x,2.4,p.z,70,CONF,6);toast('+100  ·  Île terminée !');updateHUD();PL.tx=null;PL.path=null;
   const run=G.run;
   setTimeout(()=>{if(run!==G.run)return;
     if(G.bonus){G.bonus=false;showTrans('Mini-jeu secret','Le Labyrinthe des Étoiles',()=>startMini(),()=>{G.state='mini';$('pauseB').classList.remove('hide');miniIntro()})}
@@ -1338,7 +1341,7 @@ function route(tx,tz){
   if(pb>pa){for(let s=pa;s<pb;s++){if(s%2===0){const k=s/2,br=level.bridges[k],zn=level.zones[k];if(!br||!br.open){if(br)w.push({x:br.x0-zn.dOut.x*1.1,z:br.z0-zn.dOut.z*1.1});return w}w.push({x:br.x0,z:br.z0})}else{const br=level.bridges[(s-1)/2];w.push({x:br.x1,z:br.z1})}}}
   else if(pb<pa){for(let s=pa;s>pb;s--){if(s%2===1){const br=level.bridges[(s-1)/2];w.push({x:br.x0,z:br.z0})}else{const br=level.bridges[s/2-1];w.push({x:br.x1,z:br.z1})}}}
   w.push({x:tx,z:tz});return w}
-function goTo(x,z){PL.path=route(x,z);const f=PL.path[PL.path.length-1];PL.tx=f.x;PL.tz=f.z}
+function goTo(x,z){if(G.suck)return;PL.path=route(x,z);const f=PL.path[PL.path.length-1];PL.tx=f.x;PL.tz=f.z}
 function keyDir(){return{x:(keys.ArrowRight||keys.d?1:0)-(keys.ArrowLeft||keys.q||keys.a?1:0),z:(keys.ArrowDown||keys.s?1:0)-(keys.ArrowUp||keys.z||keys.w?1:0)}}
 function movePlayer(dt){
   let dx=0,dz=0;const k=keyDir();
@@ -1387,7 +1390,7 @@ function makeGhost(col){
   const W=mat('#ffffff');const pup=[];
   [-1,1].forEach(s=>{const e=ball(W,1,s*.19,1,.45,b,false);e.scale.set(.15,.18,.08);pup.push(ball(mat('#3a2a66'),.075,s*.19,.98,.52,b,false));const ck=ball(mat('#ffb3cf'),1,s*.32,.8,.42,b,false);ck.scale.set(.08,.05,.03)});
   return{obj:g,b,m,pup,col}}
-function startMini(){
+function startMini(){G.suck=null;if(player)player.rotation.z=0;
   if(level)level.group.visible=false;
   const grp=new THREE.Group();scene.add(grp);const P=ISL[G.island%ISL.length];
   const W=MW*CS+3,H=MH*CS+3;
@@ -1500,6 +1503,10 @@ function animate(dt){
   player.userData.anim(T,PL.moving,PL.walk);
   if(player.userData.tick)player.userData.tick(dt);
   player.visible=!(M&&M.p.inv>0&&Math.floor(T*10)%2);
+  if(G.suck&&level&&level.portal&&!M){const S=G.suck,p=level.portal;S.t+=dt;const u=Math.min(1,S.t/1.15),e=u*u*(3-2*u),ang=u*Math.PI*6,rad=(1-e)*1.3*Math.min(1,u*5),cy=(p.y||0)+2.45,ry=p.g.rotation.y,nx=Math.cos(ry),nz=-Math.sin(ry);
+    player.position.set(S.x0+(p.x-S.x0)*e+nx*Math.cos(ang)*rad,S.y0+(cy-S.y0)*e+(Math.sin(ang)*.8+.9)*rad*.6,S.z0+(p.z-S.z0)*e+nz*Math.cos(ang)*rad);
+    player.rotation.y=PL.rot+ang*1.5;player.rotation.z=Math.sin(ang)*.6*(1-e);player.scale.setScalar((player.userData.base||1)*Math.max(.001,1-e));
+    if(u<1&&Math.random()<dt*50){const a=Math.random()*6.28,r=2.2;burst(p.x+nx*Math.cos(a)*r,cy+Math.sin(a)*r,p.z+nz*Math.cos(a)*r,1,RB,.4,-.3,0)}}
   const lt={x:PL.x-1.4,y:(PL.y||0)+2.5+Math.sin(T*2.4)*.25,z:PL.z+.9},k=1-Math.exp(-dt*3);lumina.position.x+=(lt.x-lumina.position.x)*k;lumina.position.y+=(lt.y-lumina.position.y)*k;lumina.position.z+=(lt.z-lumina.position.z)*k;
   lumina.userData.wings.forEach((w,i)=>w.rotation.y=(i?-1:1)*(.35+Math.sin(T*22)*.45));lumina.rotation.y=Math.sin(T*.7)*.4;
   if(Math.random()<dt*6)burst(lumina.position.x,lumina.position.y,lumina.position.z,1,['#fff3a0','#ffffff','#ffd84d'],.4,-.2,0);
@@ -1694,7 +1701,7 @@ function boot(data){
   requestAnimationFrame(frame)}
 
 const hot=window.claude&&window.claude.hot;
-window.PM={G,PL,goTo,miniTap,settings,pickFact,choices,hint,story,dbg:{activateZone,setPlayerModel,GLB,get player(){return player},get gl(){return renderer},get cam(){return camera},get scene(){return scene},buildIsland,placePlayer,startMini,cleanupMini,getSave,async renderTheme(name,secs){const real=ac,keep={master:MUS.master,rev:MUS.rev,noise:MUS.noise};ac=new OfflineAudioContext(2,44100*secs,44100);MUS.master=null;audioInit();const song=compose(name),bus=ac.createGain();bus.connect(MUS.master);const send=ac.createGain();send.gain.value=song.th.rev;bus.connect(send);send.connect(MUS.rev);
+window.PM={G,PL,goTo,miniTap,settings,pickFact,choices,hint,story,dbg:{islandDone,activateZone,setPlayerModel,GLB,get player(){return player},get gl(){return renderer},get cam(){return camera},get scene(){return scene},buildIsland,placePlayer,startMini,cleanupMini,getSave,async renderTheme(name,secs){const real=ac,keep={master:MUS.master,rev:MUS.rev,noise:MUS.noise};ac=new OfflineAudioContext(2,44100*secs,44100);MUS.master=null;audioInit();const song=compose(name),bus=ac.createGain();bus.connect(MUS.master);const send=ac.createGain();send.gain.value=song.th.rev;bus.connect(send);send.connect(MUS.rev);
   let n=0;for(const e of song.ev){const t=.1+e.t*song.spb;if(t>secs-.5)break;mplay(e,t,bus,song.spb);n++}const buf=await ac.startRendering();ac=real;Object.assign(MUS,keep);const d=buf.getChannelData(0);let pk=0,ss=0;for(let i=0;i<d.length;i++){const v=Math.abs(d[i]);if(v>pk)pk=v;ss+=d[i]*d[i]}
   const pcm=new Int16Array(d.length);for(let i=0;i<d.length;i++)pcm[i]=Math.max(-1,Math.min(1,d[i]))*32767;let bin='';const u8=new Uint8Array(pcm.buffer);for(let i=0;i<u8.length;i+=8192)bin+=String.fromCharCode.apply(null,u8.subarray(i,i+8192));
   return{n,ev:song.ev.length,len:song.len,peak:pk,rms:Math.sqrt(ss/d.length),b64:btoa(bin)}}},get level(){return level},get M(){return M},get total(){return total},get mus(){return MUS.name},makeCode,readCode,setProg(t,o,c){total=t;owned=o;charId=c}};
